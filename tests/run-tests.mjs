@@ -360,8 +360,8 @@ test("computeTotalFlow stormOverride: Q25 > Q10 for same structure", () => {
 });
 
 // ==================== Excel export: Rainfall Settings sheet ====================
-test("buildWorkbook: Rainfall Settings sheet exists with correct keys", () => {
-  const wb = sdc.buildWorkbook();
+test("buildRobustWorkbook: Rainfall Settings sheet exists with correct keys", async () => {
+  const wb = await sdc.buildRobustWorkbook();
   assert.ok(wb.SheetNames.includes("Rainfall Settings"), "Rainfall Settings sheet missing");
   const ws = wb.Sheets["Rainfall Settings"];
   const XLSX = window.XLSX;
@@ -698,8 +698,8 @@ test("computeTr55: multi-segment Tc = sum of segment Tt", () => {
 });
 
 // ==================== OOXML structural checks — spec §B.4, §C.5 ====================
-test("OOXML: no t='str' cell without a formula (bookSST compliance)", () => {
-  const wb = sdc.buildWorkbook();
+test("OOXML: no t='str' cell without a formula (bookSST compliance)", async () => {
+  const wb = await sdc.buildRobustWorkbook();
   const buf = window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true });
   const wbRead = XLSX_NODE.read(buf, { type: "array" });
   const violations = [];
@@ -717,8 +717,8 @@ test("OOXML: no t='str' cell without a formula (bookSST compliance)", () => {
     "Cells with t='str' and no formula (spec-invalid): " + violations.slice(0,5).join(", "));
 });
 
-test("OOXML: shared-string cells present (bookSST:true worked)", () => {
-  const wb = sdc.buildWorkbook();
+test("OOXML: shared-string cells present (bookSST:true worked)", async () => {
+  const wb = await sdc.buildRobustWorkbook();
   const buf = window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true });
   const wbRead = XLSX_NODE.read(buf, { type: "array" });
   let foundSst = false;
@@ -1224,8 +1224,15 @@ test("buildFormulasReferenceSheet: no pin note under HEC-22", () => {
 
 // Boots the visualizer DEV file headless with the Node xlsx module injected,
 // so its real validateImportedJson/applyImportedJson/importFromXlsxFile run.
+// Inlines xlsx-shape-reader.js directly (jsdom can't resolve the relative
+// <script src> path — same fix as visualizer-tests/_harness.js).
 function loadVisualizerWindow(){
-  const vizHtml = readFileSync(new URL("../visualizer/storm-drain-visualizer-dev.html", import.meta.url), "utf8");
+  let vizHtml = readFileSync(new URL("../visualizer/storm-drain-visualizer-dev.html", import.meta.url), "utf8");
+  const shapeReaderSrc = readFileSync(new URL("../drainage-calculator/lib/xlsx-shape-reader.js", import.meta.url), "utf8");
+  vizHtml = vizHtml.replace(
+    /<script src="\.\.\/drainage-calculator\/lib\/xlsx-shape-reader\.js"><\/script>/,
+    "<script>\n" + shapeReaderSrc + "\n</script>"
+  );
   const vizDom = new JSDOM(vizHtml, {
     runScripts: "dangerously",
     resources: "usable",
@@ -1292,7 +1299,8 @@ function curatedImported(imported){
 // arrayBuffer) so the visualizer's importer runs its real code path without
 // needing a jsdom File.
 async function importExportedWorkbook(viz){
-  const ab = window.XLSX.write(sdc.buildWorkbook(), { bookType:"xlsx", type:"array", bookSST:true });
+  const wb = await sdc.buildRobustWorkbook();
+  const ab = window.XLSX.write(wb, { bookType:"xlsx", type:"array", bookSST:true });
   // XLSX.write may hand back an ArrayBuffer or a Buffer/Uint8Array depending
   // on realm; normalize to a true ArrayBuffer so the importer's read path
   // sees what a real File would provide.
