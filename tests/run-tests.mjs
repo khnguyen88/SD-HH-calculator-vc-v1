@@ -34,7 +34,8 @@ test("__sdc is populated", () => {
 
 test("__sdc exposes key functions", () => {
   assert.equal(typeof sdc.computeTotalFlow, "function", "computeTotalFlow missing");
-  assert.equal(typeof sdc.buildWorkbook, "function", "buildWorkbook missing");
+  assert.equal(typeof sdc.buildRobustWorkbook, "function", "buildRobustWorkbook missing");
+  assert.equal(typeof sdc.buildSimpleWorkbook, "function", "buildSimpleWorkbook missing");
   assert.equal(typeof sdc.state, "object", "state missing");
 });
 
