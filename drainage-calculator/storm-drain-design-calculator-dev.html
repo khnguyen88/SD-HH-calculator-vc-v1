@@ -6126,6 +6126,25 @@ async function loadGoldenBase(){
   return XLSX.read(bytes, {type:"array", cellStyles:true, cellFormula:true, cellDates:true});
 }
 
+// The golden ships with sample rows (13 pipes on STORM DRAIN COMPS, 9 drainage
+// areas on C_FACTOR). Writers fill from the top down, so without this any row
+// the project leaves short would export as phantom data and re-import as real,
+// and a blank field on a live row would inherit the sample value underneath it.
+// Formula cells are kept: the template's own IF(...="","") guards make them
+// inert once their inputs are gone.
+function clearGoldenDataRows(ws, firstRow, lastRow){
+  if(!ws) return;
+  for(const addr of Object.keys(ws)){
+    if(addr.startsWith("!")) continue;
+    const m = /^[A-Z]+(\d+)$/.exec(addr);
+    if(!m) continue;
+    const row = Number(m[1]);
+    if(row < firstRow || row > lastRow) continue;
+    if(ws[addr] && ws[addr].f) continue;
+    delete ws[addr];
+  }
+}
+
 async function buildRobustWorkbook(){
   const wb = await loadGoldenBase();
   const sdc = wb.Sheets["STORM DRAIN COMPS"];
@@ -6135,6 +6154,8 @@ async function buildRobustWorkbook(){
     if(value === "" || value == null) return;
     ws[addr] = { t: t || "n", v: value };
   };
+
+  clearGoldenDataRows(sdc, 10, 98);
 
   state.pipes.forEach((p, i) => {
     const row = i + 10;
@@ -6167,6 +6188,8 @@ async function buildRobustWorkbook(){
   });
 
   const cf = wb.Sheets["C_FACTOR"];
+  clearGoldenDataRows(cf, 6, 88);
+
   state.drainage.forEach((d, i) => {
     const row = i + 6;
     if(row > 88) return;
@@ -6427,6 +6450,8 @@ async function buildSimpleWorkbook(){
     ws[addr] = { t: t || "n", v: value };
   };
 
+  clearGoldenDataRows(sdc, 10, 98);
+
   state.pipes.forEach((p, i) => {
     const row = i + 10;
     if(row > 98) return;
@@ -6456,6 +6481,8 @@ async function buildSimpleWorkbook(){
       }
     }
   });
+
+  clearGoldenDataRows(cf, 6, 88);
 
   state.drainage.forEach((d, i) => {
     const row = i + 6;

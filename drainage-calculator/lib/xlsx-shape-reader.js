@@ -46,10 +46,16 @@
       const rawShape = cell("N"+r);
       const rawWidth = cell("P"+r);
       const rawBarrels = cell("Q"+r);
+      const len = cell("R"+r), usInv = cell("S"+r), dsInv = cell("T"+r);
+      // The golden's slope column is a formula, so SheetJS hands back no value.
+      // Derive it from the inverts, which do round-trip, instead of importing 0.
+      const slope = (len > 0 && usInv !== "" && dsInv !== "")
+        ? (Number(usInv) - Number(dsInv)) / Number(len) : "";
       pipes.push({
         fromId: String(fromId),
         toId: String(cell("B"+r)||""),
         size: cell("O"+r),
+        slope: slope,
         width: (rawWidth === "" || rawWidth == null) ? "" : rawWidth,
         shape: (rawShape === "" || rawShape == null)
           ? "circular" : String(rawShape).toLowerCase(),
