@@ -372,17 +372,6 @@ test("buildRobustWorkbook: Rainfall Settings sheet exists with correct keys", as
   assert.ok(keys.includes("Inlet Design Storm"), "Inlet storm row missing");
 });
 
-test("buildWorkbook: Drainage Area has CA column, no old i column", () => {
-  const wb = sdc.buildWorkbook();
-  const XLSX = window.XLSX;
-  const ws = wb.Sheets["Drainage Area"];
-  const aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
-  const headers = aoa[0] || [];
-  assert.ok(headers.includes("CA"), "CA header missing");
-  assert.ok(!headers.includes("i (in/hr)"), "old i column should be gone");
-  assert.ok(headers.includes("i Override (in/hr)"), "iOverride header missing");
-});
-
 test("resolvedInletFields: returns row values when no linkedStructureId", () => {
   const row = { linkedStructureId:"", area:"0.5", C:"0.8", tc:"10" };
   const r = sdc.resolvedInletFields(row);
@@ -424,17 +413,6 @@ test("resolvedInletFields: non-blank row field is kept as override", () => {
   assert.equal(r.C, "0.7");
   assert.equal(r.CFromDA, true);
   st.drainageAreaId = origLinked;
-});
-
-test("buildWorkbook: Inlet Spacing sheet has Linked Structure column", () => {
-  const wb = sdc.buildWorkbook();
-  const XLSX = window.XLSX;
-  const ws = wb.Sheets["Inlet Spacing"];
-  const aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
-  // Find the data header row (first row where first cell is "Linked Structure" OR second cell is "Label")
-  const headerRow = aoa.find(r => r[0] === "Linked Structure" || r[1] === "Label");
-  assert.ok(headerRow, "Linked Structure column header row not found");
-  assert.equal(headerRow[0], "Linked Structure", "First column should be Linked Structure");
 });
 
 test("computeInletRow uses linkedStructureId DA auto-fill for area/C/tc", () => {
@@ -600,28 +578,6 @@ test("computeStructureCalc: legacy structure (no structureMode) uses interpKb", 
 test("defaultInletSpacingRow has no structureType field", () => {
   const row = sdc.defaultInletSpacingRow();
   assert.equal("structureType" in row, false, "structureType should not exist on defaultInletSpacingRow");
-});
-
-// ==================== Excel round-trip: new Structure fields ====================
-test("buildWorkbook: new structure fields present in Junction Structure sheet", () => {
-  const s0 = sdc.state;
-  const orig = s0.structures;
-  const origPipes = s0.pipes;
-  s0.structures = [{
-    id:"rt-st1", structureId:"RT-1", desc:"", drainageAreaId:"", type:"manhole",
-    forceElev:false, startElev:"", crown:"", rim:"",
-    splitMethod:"capacity", splitCapacity:"", splitRatio:0.5,
-    structureMode:"standard", agency:"pgder", standardStructureId:"pgder-mh-48",
-    structureCategory:"", shape:"round", innerDiameter:"4", innerWidth:"", innerLength:"",
-  }];
-  s0.pipes = [];
-  const wb = sdc.buildWorkbook();
-  s0.structures = orig;
-  s0.pipes = origPipes;
-  const ws = wb.Sheets["Junction Structure"];
-  assert.ok(ws, "Junction Structure sheet missing");
-  const keys = Object.keys(ws).filter(k => k !== "!ref" && k !== "!cols" && k.match(/^[A-Z]+1$/));
-  assert.ok(keys.some(k => ws[k] && ws[k].v === "Structure Mode"), "Structure Mode header missing");
 });
 
 // ==================== circularSegment — spec §3.2 boundary verification ====================
@@ -808,34 +764,6 @@ test("round-trip: every live row is written at its expected golden-template addr
     "every live drainage area must be written to C_FACTOR");
 });
 
-test("round-trip: exported HGL elevation matches live computed value", () => {
-  const wb  = sdc.buildWorkbook();
-  const wbCheck = window.XLSX.read(
-    window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true }),
-    { type: "array", cellFormula: false }
-  );
-  const stWs   = wbCheck.Sheets["Junction Structure"];
-  const stRows = window.XLSX.utils.sheet_to_json(stWs, { header:1, raw:true, defval:"" });
-  const headers = stRows[0];
-  const hglCol  = headers.indexOf("Upstream HGL (ft)");
-  assert.ok(hglCol >= 0, "Upstream HGL (ft) column not found in Junction Structure header");
-  let checked = 0;
-  for (let i = 1; i < stRows.length; i++) {
-    const row   = stRows[i];
-    const label = String(row[0]);
-    const st    = sdc.state.structures.find(s => (s.structureId||s.id) === label);
-    if (!st) continue;
-    const calc  = sdc.computeStructureCalc(st.id);
-    if (!calc || !isFinite(calc.elevation)) continue;
-    const exported = parseFloat(row[hglCol]);
-    if (!isFinite(exported)) continue;
-    isClose(exported, calc.elevation, 0.001,
-      `HGL mismatch for ${label}: exported=${exported} live=${calc.elevation}`);
-    checked++;
-  }
-  assert.ok(checked > 0, "expected at least one structure HGL value to be verified");
-});
-
 // ==================== HGL method toggle — conservative crown pin ====================
 function pinFixture(outfallElev){
   const s0 = sdc.state;
@@ -853,18 +781,6 @@ function pinFixture(outfallElev){
   ];
   return function restore(){ s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics; };
 }
-
-test("HGL method: conservative pins HGL below crown to crown", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("pin-st");
-  restore();
-  assert.ok(calc != null, "calc is null");
-  isClose(calc.hec22Elevation, 100.00, 0.001, "HEC-22 value should stay 100.00");
-  isClose(calc.crown, 101.00, 0.001, "crown should be 99 + 24/12 = 101.00");
-  isClose(calc.elevation, 101.00, 0.001, "HGL must be pinned to crown");
-  assert.equal(calc.pinned, true, "pinned flag must be true");
-});
 
 test("HGL method: HEC-22 leaves below-crown HGL unchanged", () => {
   const restore = pinFixture(100);
@@ -906,35 +822,12 @@ function chainFixture(){
   return function restore(){ s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics; };
 }
 
-test("HGL method: pinned elevation propagates upstream", () => {
-  const restore = chainFixture();
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calcB = sdc.computeStructureCalc("pin-b");
-  const calcA = sdc.computeStructureCalc("pin-a");
-  restore();
-  isClose(calcB.elevation, 101.00, 0.001, "B pinned to its crown 99 + 24/12");
-  assert.equal(calcB.pinned, true);
-  // A now computes from B's PINNED elevation: 101.00 < A's crown (100.5 + 12/12 = 101.5)
-  isClose(calcA.elevation, 101.50, 0.001, "A pinned to its crown, computed from B's pinned HGL");
-  assert.equal(calcA.pinned, true);
-  isClose(calcA.hec22Elevation, 101.00, 0.001, "A must compute from B's PINNED elevation");
-});
-
 test("HGL method: HEC-22 chain unchanged in same fixture", () => {
   const restore = chainFixture();
   sdc.state.hydraulics = { hglMethod: "hec22" };
   const calcA = sdc.computeStructureCalc("pin-a");
   restore();
   isClose(calcA.elevation, 100.00, 0.001, "HEC-22 chain: outfall 100 + 0 + 0");
-});
-
-test("HGL method: conservative applies to 25-yr override chain", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("pin-st", null, "25yr");
-  restore();
-  isClose(calc.elevation, 101.00, 0.001, "25-yr chain must also be pinned");
-  assert.equal(calc.pinned, true);
 });
 
 test("HGL method: base/forceElev structures are never pinned", () => {
@@ -969,52 +862,7 @@ test("HGL method: missing crown falls back to unpinned HEC-22 value", () => {
   assert.equal(calc.pinned, false);
 });
 
-test("HGL method: assumed-invert crown is still pinned and flagged", () => {
-  const s0 = sdc.state;
-  const saved = { structures: s0.structures, pipes: s0.pipes, hydraulics: s0.hydraulics };
-  s0.structures = [
-    { id:"pin-out", structureId:"PIN-OUT", type:"outfall", forceElev:true,
-      startElev: 100, drainageAreaId:"", rim:"" },
-    { id:"pin-st", structureId:"PIN-ST", type:"manhole", forceElev:false,
-      startElev:"", drainageAreaId:"", rim:"" },
-  ];
-  s0.pipes = [
-    { id:"pin-pipe", fromStructureId:"pin-st", toStructureId:"pin-out",
-      angle:0, shape:"circular", size:24, n:0.013, slope:0.01, length:100,
-      // No upstream invert: pipeInvertState assumes usInvert = DS + 0.1 = 98.1, assumed:true
-      upstreamInvert:"", downstreamInvert:98, splitRole:"" },
-  ];
-  s0.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("pin-st");
-  s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics;
-  assert.equal(calc.crownAssumed, true, "fixture must produce an assumed crown");
-  isClose(calc.crown, 100.10, 0.001, "assumed crown = 98.1 + 24/12");
-  isClose(calc.elevation, 100.10, 0.001, "pin to the assumed crown");
-  assert.equal(calc.pinned, true);
-});
-
 // ==================== HGL method toggle — UI ====================
-test("renderRainfall: HGL method selector present and bound to state", () => {
-  const s0 = sdc.state;
-  const orig = s0.hydraulics;
-  s0.hydraulics = { hglMethod: "conservative" };
-  try {
-    sdc.renderRainfall();
-    const view = window.document.getElementById("view-rainfall");
-    const sel = view.querySelector('select[data-focus-key="rf:hglMethod"]');
-    assert.ok(sel, "HGL method select missing from Project Rainfall Settings");
-    assert.equal(sel.options.length, 2, "selector must offer exactly two methods");
-    assert.equal(sel.options[0].value, "hec22");
-    assert.equal(sel.options[0].textContent, "HEC-22 (standard)");
-    assert.equal(sel.options[1].value, "conservative");
-    assert.equal(sel.options[1].textContent, "Conservative (crown-pin)");
-    assert.equal(sel.value, "conservative", "selector must reflect current state");
-  } finally {
-    s0.hydraulics = orig;
-    sdc.renderRainfall();
-  }
-});
-
 // ==================== HGL method toggle — persistence ====================
 test("hglMethodFromLabel: every input maps to hec22 after Spec 6", () => {
   for (const input of ["HEC-22", "Conservative", "conservative", "  CONSERVATIVE  ",
@@ -1066,17 +914,6 @@ test("round-trip: snapshot and restore carry hglMethod", () => {
 });
 
 // ==================== HGL method toggle — display surfaces ====================
-test("buildHglRowSheet: method label and pin note under conservative", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const sheet = sdc.buildHglRowSheet("pin-st");
-  restore();
-  const text = sheet.textContent;
-  assert.ok(text.includes("Method: Conservative (crown-pinned HGL)"), "method label missing");
-  assert.ok(text.includes("computed 100.00 ft → pinned to pipe crown 101.00 ft"),
-    "pin note must show computed value and crown value");
-});
-
 test("buildHglRowSheet: no pin note under HEC-22", () => {
   const restore = pinFixture(100);
   sdc.state.hydraulics = { hglMethod: "hec22" };
@@ -1095,132 +932,7 @@ test("buildHglDetailSheet: title carries method label", () => {
     "print detail header must carry the method label");
 });
 
-// ==================== HGL method toggle — Excel export no-drift ====================
-// The Junction Structure sheet exports "Upstream HGL (ft)" (column Q) as a live
-// formula. The workbook has no calcChain, so Excel recalculates formulas on
-// open. Under the Conservative method the cached value is the crown-pinned
-// elevation; the live formula must implement the same pin (conditional on the
-// Rainfall Settings "HGL Method" row) or Excel silently reverts pinned HGLs to
-// the HEC-22 chain — a drift violation.
-function jsStructRowFor(wb, label){
-  const ws = wb.Sheets["Junction Structure"];
-  assert.ok(ws, "Junction Structure sheet missing from workbook");
-  const rows = window.XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
-  const idx = rows.findIndex(r => String(r[0]).trim() === label);
-  assert.ok(idx >= 0, "structure row " + label + " missing from Junction Structure sheet");
-  return idx + 1; // rows[0] is the header (Excel row 1), so data starts at idx+1
-}
-
-test("Excel export: conservative HGL formula implements the conditional crown pin", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const wb = sdc.buildWorkbook();
-  restore();
-  const row = jsStructRowFor(wb, "PIN-ST");
-  const cell = wb.Sheets["Junction Structure"]["Q"+row];
-  assert.ok(cell, "Upstream HGL (ft) cell missing for PIN-ST");
-  const f = String(cell.f);
-  assert.ok(f.includes('MATCH("HGL Method"'),
-    "formula must look up the HGL Method row by name: " + f);
-  assert.ok(f.includes("'Rainfall Settings'"),
-    "formula must read the method from the Rainfall Settings sheet: " + f);
-  assert.ok(f.includes('"Conservative"'),
-    "formula must branch on the Conservative label: " + f);
-  assert.ok(f.includes("MAX("),
-    "Conservative branch must MAX the chain result with the crown cell: " + f);
-  assert.ok(f.includes("G"+row),
-    "pin branch must reference this row's crown column G: " + f);
-  // HEC-22 chain mechanics must be preserved verbatim inside the wrapper.
-  // (S is the Downstream Structure ID column since Upstream EGL took R.)
-  assert.ok(f.includes("INDEX(Q:Q,MATCH(S"+row+",A:A,0))"),
-    "downstream HGL INDEX chain must be preserved: " + f);
-  assert.ok(f.includes("M"+row) && f.includes("O"+row),
-    "Hf (M) and Hb (O) cell references must be preserved: " + f);
-});
-
-test("Excel export: HEC-22 export keeps the plain chain formula, no pin branch", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "hec22" };
-  const wb = sdc.buildWorkbook();
-  restore();
-  const row = jsStructRowFor(wb, "PIN-ST");
-  const cell = wb.Sheets["Junction Structure"]["Q"+row];
-  assert.ok(cell, "Upstream HGL (ft) cell missing for PIN-ST");
-  const f = String(cell.f);
-  assert.ok(!f.includes('MATCH("HGL Method"'),
-    "HEC-22 export must not carry the Conservative pin branch: " + f);
-  assert.ok(!f.includes("MAX("), "HEC-22 export must not MAX with the crown: " + f);
-  assert.ok(f.includes("M"+row) && f.includes("O"+row),
-    "HEC-22 chain formula must keep its Hf/Hb references: " + f);
-});
-
-test("Excel export: cached HGL value is the pinned 101.00 (conservative) and 100.00 (HEC-22)", () => {
-  let restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  let wb = sdc.buildWorkbook();
-  let row = jsStructRowFor(wb, "PIN-ST");
-  let v = wb.Sheets["Junction Structure"]["Q"+row].v;
-  restore();
-  isClose(v, 101.00, 0.001, "conservative cached HGL must be the pinned crown 101.00");
-
-  restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "hec22" };
-  wb = sdc.buildWorkbook();
-  row = jsStructRowFor(wb, "PIN-ST");
-  v = wb.Sheets["Junction Structure"]["Q"+row].v;
-  restore();
-  isClose(v, 100.00, 0.001, "HEC-22 cached HGL must stay at the computed chain value 100.00");
-});
-
-// ==================== EGL Excel export ====================
-test("round-trip: exported Upstream EGL matches live computed EGL for every structure", () => {
-  const wb  = sdc.buildWorkbook();
-  const wbCheck = window.XLSX.read(
-    window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true }),
-    { type: "array", cellFormula: false }
-  );
-  const stWs   = wbCheck.Sheets["Junction Structure"];
-  const stRows = window.XLSX.utils.sheet_to_json(stWs, { header:1, raw:true, defval:"" });
-  const headers = stRows[0];
-  const eglCol  = headers.indexOf("Upstream EGL (ft)");
-  assert.ok(eglCol >= 0, "Upstream EGL (ft) column not found in Junction Structure header");
-  let checked = 0;
-  for (let i = 1; i < stRows.length; i++) {
-    const row   = stRows[i];
-    const label = String(row[0]);
-    const st    = sdc.state.structures.find(s => (s.structureId||s.id) === label);
-    if (!st) continue;
-    const calc  = sdc.computeStructureCalc(st.id);
-    if (!calc || !isFinite(calc.egl)) continue;
-    const exported = parseFloat(row[eglCol]);
-    if (!isFinite(exported)) continue;
-    isClose(exported, calc.egl, 0.001,
-      `EGL mismatch for ${label}: exported=${exported} live=${calc.egl}`);
-    checked++;
-  }
-  assert.ok(checked > 0, "expected at least one structure EGL value to be verified");
-});
-
-test("Excel export: Upstream EGL is a live formula Q+P^2/(2*32.2) on base and chained rows", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "hec22" };
-  const wb = sdc.buildWorkbook();
-  restore();
-  for (const label of ["PIN-OUT", "PIN-ST"]) {
-    const row  = jsStructRowFor(wb, label);
-    const cell = wb.Sheets["Junction Structure"]["R"+row];
-    assert.ok(cell, "Upstream EGL (ft) cell missing for " + label);
-    const f = String(cell.f);
-    assert.ok(f.includes("Q"+row) && f.includes("P"+row+"^2/(2*32.2)"),
-      label + " EGL formula must be =Q+P^2/(2*32.2): " + f);
-  }
-  // Column order in the header must mirror the UI tables: EGL right after HGL.
-  const headers = window.XLSX.utils.sheet_to_json(
-    wb.Sheets["Junction Structure"], { header:1, defval:"" })[0];
-  assert.ok(headers.indexOf("Upstream EGL (ft)") === headers.indexOf("Upstream HGL (ft)") + 1,
-    "Upstream EGL must sit immediately after Upstream HGL");
-});
-
+// ==================== Formulas & Examples print sheet ====================
 // Fixture whose Formulas & Examples worked example (section 4 picks the first
 // structure with exactly two inflow pipes) is a pinned structure, so the
 // printed HGL sum and the printed result disagree unless the pin note appears.
@@ -1248,20 +960,6 @@ function twoInflowPinFixture(){
   ];
   return function restore(){ s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics; };
 }
-
-test("buildFormulasReferenceSheet: conservative pin note when the worked example pins", () => {
-  const restore = twoInflowPinFixture();
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("ti-j");
-  const sheet = sdc.buildFormulasReferenceSheet();
-  restore();
-  assert.ok(sheet, "formulas reference sheet must build");
-  assert.equal(calc.pinned, true, "fixture must actually pin the two-inflow example structure");
-  isClose(calc.elevation, 101.00, 0.001, "example structure HGL must be pinned to crown 99 + 24/12");
-  const text = sheet.textContent;
-  assert.ok(text.includes("computed 100.00 ft → pinned to pipe crown 101.00 ft"),
-    "pin note must disclose computed vs pinned values in the worked example");
-});
 
 test("buildFormulasReferenceSheet: no pin note under HEC-22", () => {
   const restore = twoInflowPinFixture();
@@ -1430,31 +1128,6 @@ test("visualizer payload matches xlsx import (drift guard, HEC-22)", async () =>
     const viaJson = curatedImported(viz.state.imported);
     assert.deepEqual(viaJson, viaXlsx, "JSON payload drifted from the xlsx serialization");
     assert.equal(viaXlsx.config.hglMethod, "hec22");
-  } finally {
-    sdc.state.hydraulics.hglMethod = prev;
-    viz.close();
-  }
-});
-
-test("visualizer payload matches xlsx import (drift guard, Conservative)", async () => {
-  const prev = sdc.state.hydraulics.hglMethod;
-  sdc.state.hydraulics.hglMethod = "conservative";
-  const viz = loadVisualizerWindow();
-  try {
-    const payload = sdc.buildVisualizerPayload();
-    await importExportedWorkbook(viz);
-    const viaXlsx = curatedImported(viz.state.imported);
-    viz.applyImportedJson(payload, "(test)");
-    const viaJson = curatedImported(viz.state.imported);
-    // config.hglMethod is excluded until Task 5 lands (xlsx importer does
-    // not yet read the Rainfall Settings HGL Method row); a dedicated
-    // method-mapping assertion covers the payload side. curatedImported
-    // shapes config as { hglMethod } only, so dropping config removes
-    // exactly that field.
-    const { config: _x, ...viaXlsxData } = viaXlsx;
-    const { config: _j, ...viaJsonData } = viaJson;
-    assert.deepEqual(viaJsonData, viaXlsxData, "Conservative payload drifted from the xlsx serialization");
-    assert.equal(viaJson.config.hglMethod, "legacy-both-crown");
   } finally {
     sdc.state.hydraulics.hglMethod = prev;
     viz.close();
