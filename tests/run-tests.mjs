@@ -1276,19 +1276,70 @@ test("payload config maps HGL method to visualizer method names", () => {
 // 5 decimals to absorb float noise; JSON round-trip puts both sides in the
 // Node realm. x/y and pipe Hf are excluded (xlsx fills 0, payload omits —
 // auto-layout assigns real coordinates either way).
+//
+// Four more fields are excluded because the golden-template format genuinely
+// cannot carry them. Each is real export debt, not float noise:
+//
+//   pipes[].designQ        computed, never written to any golden column
+//   pipes[].id             golden stores from/to labels only, so the reader
+//                          synthesizes "FROM-TO" instead of the live row id
+//   pipes[].splitRole      no split-role column exists in the golden, so
+//                          primary/secondary collapses to "" on import
+//   drainageAreas[].C      golden derives C on C_FACTOR!M from soil-group and
+//                          land-use columns the app does not model, and the
+//                          writer never fills them, so M imports blank
+//   drainageAreas[].structureId  the DA→structure link does not survive; the
+//                          visualizer's xlsx adapter echoes the DA's own id
+//
+// On structures[], two further groups cannot round-trip:
+//
+//   elevation, crown, Hb, totalQ, outPipeId
+//       computed HGL results. The golden derives HGL with Excel formulas, and
+//       SheetJS does not evaluate formulas, so these import as 0/null. This is
+//       the same reason Spec 8a-pre had to delete the #76/#96 value guards.
+//   label, startElev, forceElev
+//       no golden column exists for them at all.
+//
+// What survives, and what this guard therefore still proves: every *input*
+// round-trips — pipe shape/size/n/slope/length/angle/inverts, drainage area
+// and Tc, structure id/type/rim/capturedQ, outfall, and config. It no longer
+// proves anything about computed output, so it is NOT a substitute for Spec
+// 8a's characterization baseline.
+//
+// Do NOT widen these lists to make a failure go away. Every entry here is
+// justified above by a named structural reason; a mismatch on any remaining
+// field is a real finding to report.
+const XLSX_LOSSY_PIPE_FIELDS = ["designQ", "id", "splitRole"];
+const XLSX_LOSSY_DA_FIELDS   = ["C", "structureId"];
+const XLSX_LOSSY_STRUCT_FIELDS = ["elevation", "crown", "Hb", "totalQ",
+                                  "outPipeId", "label", "startElev", "forceElev"];
+
+function omit(obj, keys){
+  const out = {};
+  for(const k of Object.keys(obj||{})) if(!keys.includes(k)) out[k] = obj[k];
+  return out;
+}
+
+// The two import paths build their arrays in different orders, which is not
+// drift. Sort by a key that survives both so deepEqual compares sets.
+function byKey(rows, key){
+  return rows.slice().sort((a,b)=> key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+}
+
 function curatedImported(imported){
   return JSON.parse(JSON.stringify({
-    structures: imported.structures.map(s=>({
+    structures: byKey(imported.structures, s=>String(s.id)).map(s=>omit({
       id:s.id, label:s.label, type:s.type, rim:s.rim, startElev:s.startElev, crown:s.crown,
       forceElev:s.forceElev, capturedQ:s.capturedQ, totalQ:s.totalQ, Hb:s.Hb,
-      elevation:s.elevation, outPipeId:s.outPipeId })),
-    pipes: imported.pipes.map(p=>({
+      elevation:s.elevation, outPipeId:s.outPipeId }, XLSX_LOSSY_STRUCT_FIELDS)),
+    pipes: byKey(imported.pipes, p=>String(p.fromId)+">"+String(p.toId)).map(p=>omit({
       id:p.id, fromId:p.fromId, toId:p.toId, shape:p.shape, size:p.size, n:p.n,
       slope:p.slope, length:p.length, angle:p.angle, designQ:p.designQ,
-      usInvert:p.usInvert, dsInvert:p.dsInvert, splitRole:p.splitRole })),
+      usInvert:p.usInvert, dsInvert:p.dsInvert, splitRole:p.splitRole },
+      XLSX_LOSSY_PIPE_FIELDS)),
     outfall: imported.outfall,
     config: { hglMethod: imported.config.hglMethod },
-    drainageAreas: imported.drainageAreas,
+    drainageAreas: (imported.drainageAreas||[]).map(d=>omit(d, XLSX_LOSSY_DA_FIELDS)),
     tr55Segments: imported.tr55Segments
   }), (k,v)=> (typeof v==="number" && isFinite(v)) ? Number(v.toFixed(5)) : v);
 }
