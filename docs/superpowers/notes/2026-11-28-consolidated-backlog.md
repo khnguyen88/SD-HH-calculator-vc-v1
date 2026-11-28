@@ -20,12 +20,21 @@ boxes as outstanding work.
 | Spec | Scope | Blocker |
 |---|---|---|
 | **7b** | Per-shape partial-flow lookups + rectangular JS calc | none — plan written |
-| **8a** | Extract calc engine to shared module | none |
+| **8a-pre** | Repair the red calculator test suite (27 of 115 failing) | none — plan written; **do this first** |
+| **8a** | Extract calc engine to shared module | 8a-pre |
 | **8b** | QA/QC Checker app | 8a |
 | **7c** | Partial-flow equation + process display | 7b |
 
-Recommended order: **8a → 8b**, with **7b → 7c** independently. 8a/8b is the higher-value track
-because it converts manual verification debt (items 2.3 and 2.4 below) into automated checks.
+All five have written plans in `docs/superpowers/plans/`.
+
+Recommended order: **8a-pre → 8a → 8b**, with **7b → 7c** independently. 8a/8b is the higher-value
+track because it converts manual verification debt (items 2.3 and 2.4 below) into automated checks.
+
+**8a-pre is not optional.** It was discovered during plan-writing that `tests/run-tests.mjs` is red
+on `main` — 27 of 115 failing, every one a stale test from the legacy-writer removal (`0be534a`) or
+Spec 6's HGL-method drop (`898504d`). 8a's whole acceptance criterion is "existing suites hold
+steady," which means nothing against a red baseline. 8a-pre lands on **98 pass / 0 fail**, and that
+is the figure 8a, 8b, and 7c all hold against.
 
 **Open decision inside 7b:** digitize HDS-5 Chart 24 into CSVs, or use closed-form elliptical
 hydraulics (Ramanujan perimeter + numerical partial-area integration). The spec recommends
@@ -59,7 +68,29 @@ automatable once Spec 8b ships.
    file input's change path driven under jsdom. Spec 8a reduces but does not close this.
 2. **§C.5 — OOXML `level`-attribute check missing.** `task-40-02` covers "no `t='str'` without a
    formula" but not the second required check. Requires unzipping sheet XML.
-3. **K-column XLOOKUP single-match at junctions.** Design Tc may understate the controlling inflow
+3. **Coverage lost to Spec 8a-pre — 17 deleted tests.** New debt, created deliberately. Each
+   deleted test asserted behavior the product no longer has (a removed export schema, or Spec 6's
+   dropped crown-pin HGL method), so none could be repaired. The alternative — re-adding the legacy
+   export sheets so the old assertions could pass — would have been a far larger and genuinely
+   risky production change made solely for the benefit of tests.
+
+   Two of the deletions matter more than the rest and have a named replacement:
+
+   | Deleted | What it guarded | Replacement |
+   |---|---|---|
+   | #76 | exported HGL elevation vs live computed | Spec 8a's characterization baseline |
+   | #96 | exported Upstream EGL vs live computed | Spec 8a's characterization baseline |
+
+   Those two values are no longer written to any sheet — the golden template derives HGL with Excel
+   formulas, which SheetJS does not evaluate. The characterization baseline covers strictly more
+   surface than they did, but **until Spec 8a ships, no test compares a computed HGL or EGL value
+   against a recorded expectation.** That is the open window. Do not let 8a slip without it.
+
+   The surviving strong guard is #102, the visualizer-payload drift check, which drives a full
+   export → import → compare cycle through `computeStructureCalc` and `calcPipeRow`. 8a-pre requires
+   it to pass before any deletion is committed.
+
+4. **K-column XLOOKUP single-match at junctions.** Design Tc may understate the controlling inflow
    at structures with 2+ inflows, overstating `i` and `Q`. Currently mitigated by a disclosure note
    on `EQUATIONS + INSTRUCTIONS`. `FILTER+MAX` trips Excel's static circular-reference detector;
    the documented future direction is a non-array `LET`+`LAMBDA` recursive evaluation. Not urgent.
@@ -70,9 +101,25 @@ automatable once Spec 8b ships.
 
 1. **DATA2 cleanup** — blocks `D`, `E–H`, and `J–L` have zero references. `A–C` is the live
    partial-flow table (178 VLOOKUPs). Deleting the unreferenced blocks is safe and purely cosmetic;
-   the VLOOKUP range `DATA2!$A$2:$D$101` stays valid. Note this interacts with Spec 7b, which adds
-   a `DATA3` sheet — do the cleanup in the same pass.
-2. **Doc corrections**
+   the VLOOKUP range `DATA2!$A$2:$D$101` stays valid — column `D` is inside the range but is empty
+   and is never a return index, so clearing it changes nothing. Note this interacts with Spec 7b,
+   which adds a `DATA3` sheet — do the cleanup in the same pass.
+
+   Also interacts with Spec 7c, whose guard tests assert **at least 178 DATA2 references**. The
+   cleanup touches unreferenced *columns*, not the 178 VLOOKUPs that point at `A–C`, so it should
+   not trip those tests. If it does, the cleanup removed more than intended.
+2. **Manning constant differs between the template and the apps.** `STORM DRAIN COMPS` column
+   `BB` (the partial-flow parameter) uses **`1.49`**; `manningFullFlow` in both JS apps uses
+   **`1.486`**. The resulting shift in `y/d₀` is well under DATA2's own `0.01` grid, so nothing is
+   currently wrong — but the two surfaces are not literally the same equation.
+
+   Deliberately *not* reconciled, and Spec 7c's plan says so explicitly. Changing the template's
+   constant rewrites 89 formulas and moves stored results in every existing project file; changing
+   the apps' puts the partial-flow solve out of step with the full-flow calc next to it. 7c
+   documents the discrepancy on `EQUATIONS + INSTRUCTIONS` instead. Revisit only as a deliberate
+   template-wide change with its own decision.
+
+3. **Doc corrections**
    - `docs/template-analysis/01-storm-drain-comps.md` labels column `R` as "Manning's n". The
      actual row-8 header is `Angle Out of Pipe (Deg) - Whole #`; column `S` is Manning's n. The
      `AD`/`AN` controlling-angle formulas confirm `R` is an angle column.

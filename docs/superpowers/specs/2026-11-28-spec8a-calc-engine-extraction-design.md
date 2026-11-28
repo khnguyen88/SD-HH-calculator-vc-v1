@@ -1,8 +1,25 @@
 # Spec 8a — Calc Engine Extraction (shared module)
 
 - **Date:** 2026-11-28
-- **Status:** Design approved. Prerequisite for Spec 8b.
+- **Status:** Design approved. Prerequisite for Spec 8b. **Blocked by Spec 8a-pre.**
 - **Type:** Pure refactor. Zero behavior change.
+
+## Prerequisite: Spec 8a-pre
+
+`tests/run-tests.mjs` was red at design time — 27 of 115 failing, all stale tests from Specs
+"drop legacy writer" and 6. 8a's entire acceptance criterion is "zero behavior change, verified by
+the existing suites," which is unverifiable against a red baseline: a post-refactor failure cannot
+be distinguished from a pre-existing one.
+
+**Spec 8a-pre repairs the suite first** (4 tests repointed, 6 rewritten, 17 deleted) and lands on
+**98 pass / 0 fail**. That is the number this spec holds steady against. Do not start 8a until
+8a-pre's final verification reads 98/0.
+
+8a-pre also removes two guards that 8a would have wanted — #76 (exported HGL vs live computed) and
+#96 (exported Upstream EGL vs live computed) — because neither value is exported any more. Their
+replacement is 8a's first task: a recorded characterization baseline, which covers strictly more
+surface than the two deleted tests did. See the "No new tests" non-goal below, which is relaxed
+for exactly this.
 
 ## Problem
 
@@ -125,10 +142,15 @@ here so 8a's zero-change acceptance stays verifiable.
 
 | Suite | Command | Expected |
 |---|---|---|
-| Calculator | `node tests/run-tests.mjs` | identical pass count, identical values |
-| Visualizer | `npm test` in `visualizer/visualizer-tests/` | identical pass count |
-| Template | `pytest docs/template-analysis/` | identical pass count |
+| Calculator | `node tests/run-tests.mjs` | **98 pass / 0 fail**, plus the characterization tests added by 8a's first task |
+| Visualizer | `npm test` in `visualizer/visualizer-tests/` | **133 pass / 0 fail** |
+| Template | `pytest docs/template-analysis/` | **87 passed / 5 skipped** |
 | Built output | `node drainage-calculator/build.js` | single file, opens offline, no 404 for `lib/calc-engine.js` |
+
+The three counts are 8a-pre's measured outcome. 8a must not change any of them. The only permitted
+movement is *upward* on the calculator suite, from the characterization baseline 8a adds before it
+touches any engine code — and every one of those new tests must pass before the extraction starts,
+not after.
 
 **If any computed value changes, 8a has a bug.** Revert and investigate rather than updating the
 expected value. This bar matters because Spec 8b's `RCP-*` rules compare stored values against this
@@ -149,7 +171,10 @@ gap is only the file-input change path.
 
 - No pure-function refactor (option B).
 - No visualizer de-duplication (8d).
-- No new tests. 8a is verified by existing suites holding steady.
+- **No new tests, with one exception:** a characterization baseline recorded *before* the extraction
+  begins. It replaces the #76/#96 value guards that 8a-pre had to delete, and it is what makes
+  "identical values" an assertion rather than a claim. Beyond that baseline, 8a adds no coverage —
+  it is verified by existing suites holding steady.
 - No change to `window.__sdc`'s surface.
 - No rating-curve or inlet-spacing extraction.
 
