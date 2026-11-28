@@ -1016,14 +1016,13 @@ test("renderRainfall: HGL method selector present and bound to state", () => {
 });
 
 // ==================== HGL method toggle — persistence ====================
-test("hglMethodFromLabel: maps Excel labels to state values", () => {
-  assert.equal(sdc.hglMethodFromLabel("Conservative"), "conservative");
-  assert.equal(sdc.hglMethodFromLabel("conservative"), "conservative");
-  assert.equal(sdc.hglMethodFromLabel("  CONSERVATIVE  "), "conservative");
-  assert.equal(sdc.hglMethodFromLabel("HEC-22"), "hec22");
-  assert.equal(sdc.hglMethodFromLabel(""), "hec22");
-  assert.equal(sdc.hglMethodFromLabel(undefined), "hec22");
-  assert.equal(sdc.hglMethodFromLabel("Nonsense"), "hec22");
+test("hglMethodFromLabel: every input maps to hec22 after Spec 6", () => {
+  for (const input of ["HEC-22", "Conservative", "conservative", "  CONSERVATIVE  ",
+                       "Nonsense", "", null, undefined]) {
+    assert.equal(sdc.hglMethodFromLabel(input), "hec22",
+      "hglMethodFromLabel(" + JSON.stringify(input) + ") must be hec22 — Spec 6 removed "
+      + "the both-end crown floor method, so no label may resolve to anything else");
+  }
 });
 
 test("round-trip: HGL Method row is unconditionally HEC-22 on Rainfall Settings", async () => {
@@ -1312,14 +1311,19 @@ test("buildVisualizerPayload passes the visualizer's validateImportedJson", () =
   }
 });
 
-test("payload config maps HGL method to visualizer method names", () => {
+test("payload config emits the single surviving visualizer HGL method name", () => {
   const prev = sdc.state.hydraulics.hglMethod;
   try {
+    // Asserting the exact value under BOTH states, rather than merely that the
+    // retired "legacy-both-crown" is absent: the payload hardcodes "hec22", so
+    // a not-equal check against one dead name would pass vacuously and would
+    // not catch a different method name being reintroduced.
     sdc.state.hydraulics.hglMethod = "hec22";
     assert.equal(sdc.buildVisualizerPayload().config.hglMethod, "hec22");
     sdc.state.hydraulics.hglMethod = "conservative";
-    assert.equal(sdc.buildVisualizerPayload().config.hglMethod, "legacy-both-crown",
-      "calculator Conservative must map to legacy-both-crown, never the literal 'conservative'");
+    assert.equal(sdc.buildVisualizerPayload().config.hglMethod, "hec22",
+      "a stale 'conservative' in state must not resurrect a second visualizer "
+      + "method name — Spec 6 removed that code path from the calculator");
   } finally {
     sdc.state.hydraulics.hglMethod = prev;
   }
