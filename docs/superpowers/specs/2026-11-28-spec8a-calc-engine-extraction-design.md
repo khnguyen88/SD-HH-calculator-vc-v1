@@ -140,12 +140,21 @@ here so 8a's zero-change acceptance stays verifiable.
 
 ## Acceptance — strict
 
+**Prerequisite:** Spec 8a-pre must be complete. Against a red baseline this acceptance is
+unverifiable, because a post-refactor failure cannot be distinguished from a pre-existing one.
+8a-pre shipped on `feature/spec8a-pre-test-repair`; the three counts below were **measured on
+2026-11-28** after its final commit, not projected.
+
 | Suite | Command | Expected |
 |---|---|---|
-| Calculator | `node tests/run-tests.mjs` | **98 pass / 0 fail**, plus the characterization tests added by 8a's first task |
-| Visualizer | `npm test` in `visualizer/visualizer-tests/` | **133 pass / 0 fail** |
+| Calculator | `node --test tests/run-tests.mjs` | **98 pass / 0 fail**, plus the characterization tests added by 8a's first task |
+| Visualizer | `node --test *.test.js` in `visualizer/visualizer-tests/` | **133 pass / 0 fail** |
 | Template | `pytest docs/template-analysis/` | **87 passed / 5 skipped** |
 | Built output | `node drainage-calculator/build.js` | single file, opens offline, no 404 for `lib/calc-engine.js` |
+
+Note on the visualizer command: those files are `*.test.js`, not `*.test.mjs`. A bare `node --test`
+in that directory discovers nothing and exits `0` with `# tests 0` — a green run that proves
+nothing. Pass the glob.
 
 The three counts are 8a-pre's measured outcome. 8a must not change any of them. The only permitted
 movement is *upward* on the calculator suite, from the characterization baseline 8a adds before it
