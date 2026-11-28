@@ -772,11 +772,21 @@ test("round-trip: every live row is written at its expected golden-template addr
     if (row > 98) return;                       // writer's own cap
     const expectFrom = (sdc.findStructure(p.fromStructureId) || {}).structureId
                        || p.fromStructureId || "";
-    if (!expectFrom) return;
-    const cell = comps["A" + row];
-    assert.ok(cell, `pipe ${i} from-label not written at A${row}`);
-    assert.equal(String(cell.v), String(expectFrom),
-      `pipe ${i} from-label at A${row}: got ${cell.v}, expected ${expectFrom}`);
+    const expectTo = (sdc.findStructure(p.toStructureId) || {}).structureId
+                     || p.toStructureId || "";
+    // Asserted, not skipped: a pipe with no endpoint label writes no cell, so
+    // skipping would silently shrink pipesChecked and surface as a confusing
+    // count mismatch instead of naming the row that is actually unlabelled.
+    assert.ok(expectFrom, `pipe ${i} has no from-label to write`);
+    assert.ok(expectTo, `pipe ${i} has no to-label to write`);
+    const fromCell = comps["A" + row];
+    const toCell = comps["B" + row];
+    assert.ok(fromCell, `pipe ${i} from-label not written at A${row}`);
+    assert.ok(toCell, `pipe ${i} to-label not written at B${row}`);
+    assert.equal(String(fromCell.v), String(expectFrom),
+      `pipe ${i} from-label at A${row}: got ${fromCell.v}, expected ${expectFrom}`);
+    assert.equal(String(toCell.v), String(expectTo),
+      `pipe ${i} to-label at B${row}: got ${toCell.v}, expected ${expectTo}`);
     pipesChecked++;
   });
   assert.equal(pipesChecked, Math.min(before.pipes, 89),
@@ -787,7 +797,7 @@ test("round-trip: every live row is written at its expected golden-template addr
   sdc.state.drainage.forEach((d, i) => {
     const row = i + 6;
     if (row > 88) return;                       // writer's own cap
-    if (!d.structureId) return;
+    assert.ok(d.structureId, `drainage ${i} has no structureId to write`);
     const cell = cf["B" + row];
     assert.ok(cell, `drainage ${i} structureId not written at C_FACTOR!B${row}`);
     assert.equal(String(cell.v), String(d.structureId),
@@ -1021,7 +1031,10 @@ test("round-trip: HGL Method row is unconditionally HEC-22 on Rainfall Settings"
   const orig = s0.hydraulics;
   // Even with a stale "conservative" value in state, the export must say HEC-22:
   // Spec 6 removed the second method, so there is nothing else it can legally be.
-  s0.hydraulics = { hglMethod: "conservative" };
+  // Spread orig rather than replacing it: the writer reads sibling hydraulics
+  // fields, and a bare one-key object would exercise their fallbacks instead of
+  // the real configuration this test is supposed to leave untouched.
+  s0.hydraulics = { ...orig, hglMethod: "conservative" };
   let wb;
   try {
     wb = await sdc.buildRobustWorkbook();
