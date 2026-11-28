@@ -476,14 +476,27 @@ test("pipeEffectiveSlope: falls back to slope field when length absent", () => {
   const pipe = { upstreamInvert:"105.0", downstreamInvert:"104.0", slope:"0.007", length:"" };
   isClose(sdc.pipeEffectiveSlope(pipe), 0.007, 0.00001, "no length fallback");
 });
-test("buildWorkbook: Pipe Sizing sheet has US Invert and DS Invert columns", () => {
-  const wb = sdc.buildWorkbook();
-  const XLSX = window.XLSX;
-  const ws = wb.Sheets["Pipe Sizing"];
-  const aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
-  const headers = aoa[0] || [];
-  assert.ok(headers.includes("US Invert (ft)"), "US Invert (ft) column missing from Pipe Sizing sheet");
-  assert.ok(headers.includes("DS Invert (ft)"), "DS Invert (ft) column missing from Pipe Sizing sheet");
+test("buildRobustWorkbook: pipe inverts land in STORM DRAIN COMPS S/T", async () => {
+  const pipes = sdc.state.pipes;
+  assert.ok(pipes.length > 0, "pre-condition: pipe rows must exist");
+  const withInverts = pipes.findIndex(p =>
+    p.upstreamInvert !== "" && p.upstreamInvert != null &&
+    p.downstreamInvert !== "" && p.downstreamInvert != null);
+  assert.ok(withInverts >= 0, "pre-condition: at least one pipe must have both inverts set");
+
+  const wb = await sdc.buildRobustWorkbook();
+  const ws = wb.Sheets["STORM DRAIN COMPS"];
+  assert.ok(ws, "STORM DRAIN COMPS sheet missing");
+
+  const row = withInverts + 10;
+  const us = ws["S" + row];
+  const ds = ws["T" + row];
+  assert.ok(us, "upstream invert cell S" + row + " not written");
+  assert.ok(ds, "downstream invert cell T" + row + " not written");
+  isClose(us.v, parseFloat(pipes[withInverts].upstreamInvert), 0.0001,
+    "S" + row + " must carry the upstream invert");
+  isClose(ds.v, parseFloat(pipes[withInverts].downstreamInvert), 0.0001,
+    "T" + row + " must carry the downstream invert");
 });
 
 // ==================== kAhFromAngle ====================
@@ -733,35 +746,56 @@ test("OOXML: shared-string cells present (bookSST:true worked)", async () => {
 });
 
 // ==================== Export/import round-trip — spec §C.4 ====================
-test("round-trip: exported row counts match live state", async () => {
+test("round-trip: every live row is written at its expected golden-template address", async () => {
   const before = {
-    drainage:  sdc.state.drainage.length,
+    drainage:   sdc.state.drainage.length,
     structures: sdc.state.structures.length,
     pipes:      sdc.state.pipes.length,
-    outletStructures: sdc.state.outletStructures.length,
-    outletDevices:    sdc.state.outletDevices.length,
   };
   assert.ok(before.drainage > 0,   "pre-condition: drainage rows must exist");
   assert.ok(before.structures > 0, "pre-condition: structure rows must exist");
   assert.ok(before.pipes > 0,      "pre-condition: pipe rows must exist");
 
-  const wb  = sdc.buildWorkbook();
+  const wb  = await sdc.buildRobustWorkbook();
   const buf = window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true });
   const wbCheck = window.XLSX.read(new Uint8Array(buf), { type: "array", cellFormula: false });
-  const daWs = wbCheck.Sheets["Drainage Area"];
-  const stWs = wbCheck.Sheets["Junction Structure"];
-  const piWs = wbCheck.Sheets["Pipe Sizing"];
-  assert.ok(daWs, "Drainage Area sheet missing from exported workbook");
-  assert.ok(stWs, "Junction Structure sheet missing from exported workbook");
-  assert.ok(piWs, "Pipe Sizing sheet missing from exported workbook");
 
-  const daRows = window.XLSX.utils.sheet_to_json(daWs, { header:1, defval:"" });
-  const stRows = window.XLSX.utils.sheet_to_json(stWs, { header:1, defval:"" });
-  const piRows = window.XLSX.utils.sheet_to_json(piWs, { header:1, defval:"" });
+  const comps = wbCheck.Sheets["STORM DRAIN COMPS"];
+  const cf    = wbCheck.Sheets["C_FACTOR"];
+  assert.ok(comps, "STORM DRAIN COMPS sheet missing from exported workbook");
+  assert.ok(cf,    "C_FACTOR sheet missing from exported workbook");
 
-  assert.equal(daRows.length - 1, before.drainage,   `Drainage Area: exported ${daRows.length-1}, expected ${before.drainage}`);
-  assert.equal(stRows.length - 1, before.structures, `Junction Structure: exported ${stRows.length-1}, expected ${before.structures}`);
-  assert.equal(piRows.length - 1, before.pipes,      `Pipe Sizing: exported ${piRows.length-1}, expected ${before.pipes}`);
+  // Pipes: one row each from row 10 down, from-label in A, to-label in B.
+  let pipesChecked = 0;
+  sdc.state.pipes.forEach((p, i) => {
+    const row = i + 10;
+    if (row > 98) return;                       // writer's own cap
+    const expectFrom = (sdc.findStructure(p.fromStructureId) || {}).structureId
+                       || p.fromStructureId || "";
+    if (!expectFrom) return;
+    const cell = comps["A" + row];
+    assert.ok(cell, `pipe ${i} from-label not written at A${row}`);
+    assert.equal(String(cell.v), String(expectFrom),
+      `pipe ${i} from-label at A${row}: got ${cell.v}, expected ${expectFrom}`);
+    pipesChecked++;
+  });
+  assert.equal(pipesChecked, Math.min(before.pipes, 89),
+    "every live pipe must be written to STORM DRAIN COMPS");
+
+  // Drainage areas: one row each from row 6 down, structure ID in B.
+  let daChecked = 0;
+  sdc.state.drainage.forEach((d, i) => {
+    const row = i + 6;
+    if (row > 88) return;                       // writer's own cap
+    if (!d.structureId) return;
+    const cell = cf["B" + row];
+    assert.ok(cell, `drainage ${i} structureId not written at C_FACTOR!B${row}`);
+    assert.equal(String(cell.v), String(d.structureId),
+      `drainage ${i} at B${row}: got ${cell.v}, expected ${d.structureId}`);
+    daChecked++;
+  });
+  assert.equal(daChecked, Math.min(before.drainage, 83),
+    "every live drainage area must be written to C_FACTOR");
 });
 
 test("round-trip: exported HGL elevation matches live computed value", () => {
@@ -982,18 +1016,25 @@ test("hglMethodFromLabel: maps Excel labels to state values", () => {
   assert.equal(sdc.hglMethodFromLabel("Nonsense"), "hec22");
 });
 
-test("round-trip: HGL Method row exported on Rainfall Settings sheet", () => {
+test("round-trip: HGL Method row is unconditionally HEC-22 on Rainfall Settings", async () => {
   const s0 = sdc.state;
   const orig = s0.hydraulics;
+  // Even with a stale "conservative" value in state, the export must say HEC-22:
+  // Spec 6 removed the second method, so there is nothing else it can legally be.
   s0.hydraulics = { hglMethod: "conservative" };
-  const wb = sdc.buildWorkbook();
-  s0.hydraulics = orig;
+  let wb;
+  try {
+    wb = await sdc.buildRobustWorkbook();
+  } finally {
+    s0.hydraulics = orig;
+  }
   const ws = wb.Sheets["Rainfall Settings"];
   assert.ok(ws, "Rainfall Settings sheet missing");
   const rows = window.XLSX.utils.sheet_to_json(ws, {header:1, raw:false, defval:""});
   const row = rows.find(r => String(r[0]).trim() === "HGL Method");
   assert.ok(row, "HGL Method row missing from Rainfall Settings sheet");
-  assert.equal(String(row[1]).trim(), "Conservative");
+  assert.equal(String(row[1]).trim(), "HEC-22",
+    "exported HGL Method must be HEC-22 regardless of state (Spec 6 removed the alternative)");
 });
 
 test("round-trip: snapshot and restore carry hglMethod", () => {
