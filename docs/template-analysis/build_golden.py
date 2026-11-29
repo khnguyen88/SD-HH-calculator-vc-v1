@@ -1079,6 +1079,68 @@ def enable_iterative_calculation(wb):
     wb.calculation.iterateDelta = 0.001
 
 
+def _scrub_picture_line_ends(dst):
+    """Remove `<a:headEnd/>` and `<a:tailEnd .../>` from drawing XML.
+
+    These elements belong on connector/line shapes; a `<pic>` (embedded
+    image) that carries them triggers "Repaired Records: Drawing" on every
+    Excel open. The WIP template inherited a picture on the EQUATIONS +
+    INSTRUCTIONS sheet with these stray attributes (openpyxl preserves the
+    XML as-is through load/save), so each rebuild carries the problem
+    forward. Stripping them is the exact fix Excel performs when it
+    "repairs" the drawing — doing it preemptively keeps every opened copy
+    quiet.
+
+    Post-save step: opens the xlsx zip, patches every `xl/drawings/*.xml`
+    part, rewrites the archive. The drawing's anchor and image are left
+    untouched.
+    """
+    import os
+    import re
+    import shutil
+    import tempfile
+    import zipfile
+
+    tail_re = re.compile(r"<a:tailEnd[^/]*/>")
+    head_re = re.compile(r"<a:headEnd[^/]*/>")
+
+    with zipfile.ZipFile(dst, "r") as src:
+        names = src.namelist()
+        draw_names = [n for n in names if n.startswith("xl/drawings/") and n.endswith(".xml")]
+        if not draw_names:
+            return
+        # Load everything into memory (the file is already tiny on the
+        # Excel scale), patch the drawings, write a fresh archive next to
+        # the original, then atomically swap.
+        payloads = {n: src.read(n) for n in names}
+
+    patched = False
+    for n in draw_names:
+        before = payloads[n].decode("utf-8")
+        after = tail_re.sub("", head_re.sub("", before))
+        if after != before:
+            payloads[n] = after.encode("utf-8")
+            patched = True
+
+    if not patched:
+        return
+
+    tmp_fd, tmp_path = tempfile.mkstemp(suffix=".xlsx",
+                                        dir=os.path.dirname(os.path.abspath(dst)))
+    os.close(tmp_fd)
+    try:
+        # ZIP_DEFLATED matches Excel's output; DEFAULT_VERSION keeps the
+        # archive compatible with whatever opened the original.
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as out:
+            for n in names:
+                out.writestr(n, payloads[n])
+        shutil.move(tmp_path, dst)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
+
 def repair_table_column_definitions(wb):
     """Pad every worksheet Table's tableColumns list so its length matches
     the width of the Table's ref.
@@ -1151,6 +1213,9 @@ def main(src, dst):
     repair_table_column_definitions(wb)  # <-- must run after any insert_cols
     enable_iterative_calculation(wb)
     wb.save(dst)
+    # Post-save: drawing XML patches that openpyxl's load/save roundtrip
+    # does not normalize. See _scrub_picture_line_ends for the rationale.
+    _scrub_picture_line_ends(dst)
     print(f"wrote {dst}")
 
 
