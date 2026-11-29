@@ -471,7 +471,541 @@
 
   const TR55_SEGMENT_TYPES = [["sheet","Sheet flow"],["shallow","Shallow concentrated flow"],["channel","Channel / pipe flow"]];
 
+  /* ---- Spec 8a: dependencies of the moved engine block that the plan did not
+     list. TABLE46 feeds ellipticalLookup/interpKb, nextId feeds tr55DefaultSegment,
+     availableStorms feeds calcDrainageRow. All three are pure computation and all
+     three are destructured back into the calculator, which also uses them. ---- */
+
+  // Table 4-6 - Elliptical and Circular Pipe (equivalent area)
+  const TABLE46 = [
+    {cdia:15,  carea:1.23,  espan:null,erise:null,earea:null},
+    {cdia:18,  carea:1.77,  espan:23, erise:14, earea:1.8},
+    {cdia:21,  carea:2.41,  espan:null,erise:null,earea:null},
+    {cdia:24,  carea:3.14,  espan:30, erise:19, earea:4.1},
+    {cdia:27,  carea:3.98,  espan:34, erise:22, earea:5.1},
+    {cdia:30,  carea:4.91,  espan:38, erise:24, earea:6.3},
+    {cdia:33,  carea:5.94,  espan:42, erise:27, earea:7.4},
+    {cdia:36,  carea:7.07,  espan:45, erise:29, earea:8.8},
+    {cdia:42,  carea:9.62,  espan:53, erise:34, earea:10.2},
+    {cdia:48,  carea:12.57, espan:60, erise:38, earea:12.9},
+    {cdia:54,  carea:15.9,  espan:68, erise:43, earea:16.6},
+    {cdia:60,  carea:19.63, espan:76, erise:48, earea:20.5},
+    {cdia:66,  carea:23.76, espan:83, erise:53, earea:24.8},
+    {cdia:72,  carea:28.27, espan:91, erise:58, earea:29.5},
+    {cdia:78,  carea:33.18, espan:98, erise:63, earea:34.6},
+    {cdia:84,  carea:38.48, espan:106,erise:68, earea:40.1},
+    {cdia:90,  carea:44.18, espan:113,erise:72, earea:46.1},
+    {cdia:96,  carea:50.27, espan:121,erise:77, earea:52.4},
+    {cdia:102, carea:56.75, espan:128,erise:82, earea:59.2},
+    {cdia:108, carea:63.62, espan:136,erise:87, earea:66.4},
+    {cdia:114, carea:70.88, espan:143,erise:92, earea:74},
+    {cdia:120, carea:78.54, espan:151,erise:97, earea:82},
+    {cdia:132, carea:95.03, espan:166,erise:106,earea:99.2},
+    {cdia:144, carea:113.10,espan:180,erise:116,earea:118.6},
+  ];
+
+  let uid = 1;
+  const nextId = () => "r" + (uid++);
+
+  function availableStorms(src) {
+    if (src === "moco")  return ["2yr","5yr","10yr"];
+    if (src === "mdsha") return ["2yr","10yr","25yr"];
+    // noaa — full Atlas 14 return periods
+    return ["1yr","2yr","5yr","10yr","25yr","50yr","100yr","500yr"];
+  }
+
   /* ---- MOVED ENGINE CODE GOES HERE (Tasks 3-5) ---- */
+
+  /* ---------------------------------------------------------------------
+     Geometry / Manning's helpers
+  --------------------------------------------------------------------- */
+  function circularAreaSf(diamIn){
+    const d = diamIn/12;
+    return Math.PI/4*d*d;
+  }
+
+  function ellipticalLookup(spanIn, riseIn){
+    let best=null, bestDiff=Infinity;
+    for(const row of TABLE46){
+      if(row.espan==null) continue;
+      const diff = Math.abs(row.espan-spanIn) + Math.abs(row.erise-riseIn);
+      if(diff<bestDiff){ bestDiff=diff; best=row; }
+    }
+    return best;
+  }
+
+  function pipeGeometry(row){
+    if(!row) return null;
+    if(row.shape==="circular"){
+      const d = parseFloat(row.size);
+      if(!isFinite(d) || d<=0) return null;
+      return { areaSf: circularAreaSf(d), equivDiamIn: d };
+    } else {
+      const parts = String(row.size||"").toLowerCase().split(/x/);
+      const span = parseFloat(parts[0]), rise = parseFloat(parts[1]);
+      if(!isFinite(span) || !isFinite(rise)) return null;
+      const look = ellipticalLookup(span, rise);
+      if(!look) return null;
+      return { areaSf: look.earea, equivDiamIn: look.cdia };
+    }
+  }
+
+  function manningFullFlow(n, areaSf, equivDiamIn, slope){
+    const R = (equivDiamIn/12)/4;
+    const V = (1.486/n) * Math.pow(R, 2/3) * Math.sqrt(Math.max(slope,0));
+    const Qfull = V*areaSf;
+    return {R, V, Qfull};
+  }
+
+  function pipeEffectiveN(row) {
+    if (row.material) {
+      const mat = state.pipeMaterials.find(m => m.id === row.material);
+      if (mat) return parseFloat(mat.n) || 0;
+    }
+    return parseFloat(row.n) || 0;
+  }
+
+  function frictionSlope(Q, n, areaSf, R){
+    if(areaSf<=0 || R<=0) return 0;
+    const denom = 1.486*areaSf*Math.pow(R,2/3);
+    if(denom<=0) return 0;
+    return Math.pow((Q*n)/denom, 2);
+  }
+
+  function interpKb(columnKey, angleDeg){
+    if(!columnKey) return 0;
+    const rows = [...state.kb].filter(r=>isFinite(parseFloat(r.angle))).map(r=>({angle:parseFloat(r.angle), inlet:parseFloat(r.inlet)||0, manhole:parseFloat(r.manhole)||0, bend:parseFloat(r.bend)||0})).sort((a,b)=>a.angle-b.angle);
+    if(rows.length===0) return 0;
+    if(angleDeg<=rows[0].angle) return rows[0][columnKey];
+    if(angleDeg>=rows[rows.length-1].angle) return rows[rows.length-1][columnKey];
+    for(let i=0;i<rows.length-1;i++){
+      const a=rows[i], b=rows[i+1];
+      if(angleDeg>=a.angle && angleDeg<=b.angle){
+        if(b.angle===a.angle) return a[columnKey];
+        const t=(angleDeg-a.angle)/(b.angle-a.angle);
+        return a[columnKey] + t*(b[columnKey]-a[columnKey]);
+      }
+    }
+    return rows[rows.length-1][columnKey];
+  }
+
+  function kAhFromAngle(structureCategory, deflectionDeg) {
+    const d = isFinite(parseFloat(deflectionDeg)) ? parseFloat(deflectionDeg) : 0;
+    const theta = 180 - d;  // interior angle; 180 = straight through
+    if (structureCategory === "inlet") {
+      // HEC-22 Table 9.4: straight→0.50, 90°→1.50; linear between
+      return 0.50 + (1.50 - 0.50) * ((180 - theta) / 90);
+    }
+    // access_hole (manhole / junction box): piecewise linear, HEC-22 Table 9.4
+    const pts = [[180, 0.15], [157.5, 0.45], [135, 0.75], [120, 0.85], [90, 1.00]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [t1, k1] = pts[i], [t2, k2] = pts[i + 1];
+      if (theta >= t2) {
+        return k1 + (k2 - k1) * ((t1 - theta) / (t1 - t2));
+      }
+    }
+    return 1.00;  // clamp for deflection > 90°
+  }
+
+  function resolveStructureCategory(s) {
+    if (s.structureMode === "standard" && s.agency && s.standardStructureId) {
+      const entry = (STRUCTURE_CATALOG[s.agency] || []).find(e => e.id === s.standardStructureId);
+      return entry ? entry.category : "access_hole";
+    }
+    return s.structureCategory || "access_hole";
+  }
+
+  function calcDrainageRow(row) {
+    const A  = parseFloat(row.area) || 0;
+    const C  = parseFloat(row.C)    || 0;
+    const cf = parseFloat(row.cf)   || 1;
+    const tc = parseFloat(row.tc);
+    const CA = C * A;
+    const r  = state.rainfall;
+
+    const iOverridden = row.iOverride !== "" && row.iOverride != null && isFinite(Number(row.iOverride));
+
+    function intensityFor(storm) {
+      if (iOverridden) return Number(row.iOverride);
+      if (!isFinite(tc) || tc <= 0) return 0;
+      return lookupIntensity(tc, r.rainfallSource, storm, r.county, r.customNoaa || {}, r.fetchedNoaa || null);
+    }
+
+    const storms = availableStorms(r.rainfallSource);
+    const Qs = {};
+    storms.forEach(s => { Qs[s] = cf * CA * intensityFor(s); });
+
+    return { CA, cf, A, C, Qs, storms, designQ: Qs[r.pipeStorm] || 0, iOverridden };
+  }
+
+  /* =======================================================================
+     TR-55 Segmental Time of Concentration
+     NRCS TR-55 (1986), Chapter 3 / Worksheet 3. Tc = sum of travel times for
+     any number of flow segments (sheet flow, shallow concentrated flow, and
+     channel/pipe flow) in any order - matching the real worksheet, which
+     labels an arbitrary chain of reaches AB, BC, CD, ... rather than assuming
+     exactly one segment of each type. Every function returns 0 (not NaN) when
+     its inputs are incomplete, so a partially-filled worksheet still shows a
+     sensible running total instead of breaking.
+  ======================================================================= */
+  // ====== SECTION: TR-55 Travel Time ======
+  function tr55SheetFlowTt(n, L, s, P2){
+    if(![n,L,s,P2].every(v=>isFinite(v) && v>0)) return 0;
+    return (0.007*Math.pow(n*L, 0.8)) / (Math.pow(P2,0.5) * Math.pow(s,0.4));
+  }
+  function tr55ShallowVelocity(surfaceKey, s){
+    const entry = TR55_SHALLOW_CP[surfaceKey] || TR55_SHALLOW_CP.unpaved;
+    if(!isFinite(s) || s<=0) return 0;
+    return entry.cp * Math.sqrt(s);
+  }
+  function tr55TravelTime(L, V){
+    if(!isFinite(L) || L<=0 || !isFinite(V) || V<=0) return 0;
+    return L / (3600*V);
+  }
+  function tr55ChannelVelocity(n, area, wp, s){
+    if(![n,area,wp,s].every(v=>isFinite(v) && v>0)) return 0;
+    const r = area/wp;
+    return (1.486/n) * Math.pow(r, 2/3) * Math.sqrt(s);
+  }
+
+  function tr55DefaultSegment(type){
+    if(type==="sheet") return {id:nextId(), type, n:"", L:"", s:"", P2:""};
+    if(type==="shallow") return {id:nextId(), type, L:"", s:"", surface:"unpaved"};
+    return {id:nextId(), type:"channel", L:"", s:"", n:"", area:"", wp:""};
+  }
+
+  // Computes one segment's travel time and any intermediate values (velocity,
+  // hydraulic radius) worth showing in the UI/print sheet.
+  function tr55SegmentCalc(seg){
+    if(seg.type==="sheet"){
+      const tt = tr55SheetFlowTt(parseFloat(seg.n), parseFloat(seg.L), parseFloat(seg.s), parseFloat(seg.P2));
+      return { tt, V:null, r:null };
+    }
+    if(seg.type==="shallow"){
+      const V = tr55ShallowVelocity(seg.surface, parseFloat(seg.s));
+      const tt = tr55TravelTime(parseFloat(seg.L), V);
+      return { tt, V, r:null };
+    }
+    if(seg.type==="channel"){
+      const area = parseFloat(seg.area), wp = parseFloat(seg.wp);
+      const r = (isFinite(area) && isFinite(wp) && wp>0) ? area/wp : 0;
+      const V = tr55ChannelVelocity(parseFloat(seg.n), area, wp, parseFloat(seg.s));
+      const tt = tr55TravelTime(parseFloat(seg.L), V);
+      return { tt, V, r };
+    }
+    return { tt:0, V:null, r:null };
+  }
+
+  function computeTr55(row){
+    const segments = (row.tr55 && row.tr55.segments) || [];
+    const results = segments.map(seg => Object.assign({segment:seg}, tr55SegmentCalc(seg)));
+    const totalHr = results.reduce((a,b)=> a+(isFinite(b.tt)?b.tt:0), 0);
+    const sheetCount = segments.filter(s=>s.type==="sheet").length;
+    const firstNonSheetIdx = segments.findIndex(s=>s.type!=="sheet");
+    const sheetAfterOtherIdx = segments.findIndex((s,i)=> s.type==="sheet" && firstNonSheetIdx>=0 && i>firstNonSheetIdx);
+    const warnings = [];
+    if(sheetCount>1) warnings.push("More than one sheet-flow segment is unusual \u2014 sheet flow normally occurs only once, at the very start of the flow path, before it concentrates.");
+    if(sheetAfterOtherIdx>=0) warnings.push("A sheet-flow segment appears after a shallow/channel segment \u2014 flow doesn't typically revert to sheet flow once it has concentrated. Check the segment order.");
+    return { results, totalHr, totalMin: totalHr*60, warnings };
+  }
+
+  /* ---------------------------------------------------------------------
+     Network graph helpers
+  --------------------------------------------------------------------- */
+  // ====== SECTION: Network Graph / Flow ======
+  function findStructure(id){ return state.structures.find(s=>s.id===id) || null; }
+  function findDrainage(id){ return state.drainage.find(d=>d.id===id) || null; }
+  function findPipe(id){ return state.pipes.find(p=>p.id===id) || null; }
+
+  function getOutgoingPipes(structureId){ return state.pipes.filter(p=>p.fromStructureId===structureId); }
+  function getIncomingPipes(structureId){ return state.pipes.filter(p=>p.toStructureId===structureId); }
+  function getOutgoingPipe(structureId){ const list=getOutgoingPipes(structureId); return list.length? list[0] : null; }
+
+  function capturedQFor(structure, stormOverride){
+    if(!structure || !structure.drainageAreaId) return 0;
+    const da = findDrainage(structure.drainageAreaId);
+    if(!da) return 0;
+    const calc = calcDrainageRow(da);
+    return stormOverride ? (calc.Qs[stormOverride] || 0) : calc.designQ;
+  }
+
+  // Given a splitter structure and the total flow arriving at it, returns how
+  // much goes to the Primary path vs the Secondary path.
+  function computeSplitterSplit(st, totalFlow){
+    if(st.splitMethod === "ratio"){
+      let ratio = parseFloat(st.splitRatio);
+      if(!isFinite(ratio)) ratio = 0.5;
+      ratio = Math.min(Math.max(ratio,0),1);
+      const primaryQ = totalFlow*ratio;
+      return { method:"ratio", ratio, cap:null, primaryQ, secondaryQ: totalFlow-primaryQ };
+    }
+    const cap = Math.max(parseFloat(st.splitCapacity)||0, 0);
+    const primaryQ = Math.min(totalFlow, cap);
+    return { method:"capacity", ratio:null, cap, primaryQ, secondaryQ: totalFlow-primaryQ };
+  }
+
+  // Total flow leaving a structure = its own captured runoff + the flow
+  // carried by every pipe that flows INTO it. Each inflow pipe's contribution
+  // is that pipe's own designQ (pipeDesignQ), which is normally the full total
+  // flow of its From structure -- unless that From structure is a Flow
+  // Splitter, in which case only the Primary or Secondary share applies.
+  function computeTotalFlow(structureId, seen, stormOverride){
+    seen = seen || new Set();
+    const st = findStructure(structureId);
+    if(!st) return {Q:0, captured:0, inflow:[], error:null};
+    if(seen.has(structureId)) return {Q:0, captured:0, inflow:[], error:"circular"};
+    const nextSeen = new Set(seen);
+    nextSeen.add(structureId);
+    const captured = capturedQFor(st, stormOverride);
+    const inflowPipes = getIncomingPipes(structureId);
+    const inflow = inflowPipes.map(p=>{
+      const q = pipeDesignQ(p, nextSeen, stormOverride);
+      return { pipe:p, fromId:p.fromStructureId, Q: q, error:null };
+    });
+    const sum = inflow.reduce((a,b)=>a+(isFinite(b.Q)?b.Q:0), 0);
+    return { Q: captured+sum, captured, inflow, error:null };
+  }
+
+  function computeContributingArea(structureId, seen){
+    if(!structureId) return {sumA:0, sumCA:0, controlTc:0};
+    seen = seen || new Set();
+    if(seen.has(structureId)) return {sumA:0, sumCA:0, controlTc:0};
+    const newSeen = new Set(seen);
+    newSeen.add(structureId);
+    const st = findStructure(structureId);
+    if(!st) return {sumA:0, sumCA:0, controlTc:0};
+    let sumA=0, sumCA=0, controlTc=0;
+    if(st.drainageAreaId){
+      const da = findDrainage(st.drainageAreaId);
+      if(da){
+        const A=parseFloat(da.area)||0, C=parseFloat(da.C)||0;
+        sumA+=A; sumCA+=C*A;
+        controlTc=Math.max(controlTc, parseFloat(da.tc)||0);
+      }
+    }
+    getIncomingPipes(structureId).forEach(p=>{
+      const up = computeContributingArea(p.fromStructureId, newSeen);
+      sumA+=up.sumA; sumCA+=up.sumCA;
+      controlTc=Math.max(controlTc, up.controlTc);
+    });
+    return {sumA, sumCA, controlTc};
+  }
+
+  function pipeDesignQ(pipeRow, seen, stormOverride){
+    if(!pipeRow || !pipeRow.fromStructureId) return 0;
+    const fromSt = findStructure(pipeRow.fromStructureId);
+    const totalFlow = computeTotalFlow(pipeRow.fromStructureId, seen, stormOverride).Q;
+    if(fromSt && fromSt.type === "splitter"){
+      const split = computeSplitterSplit(fromSt, totalFlow);
+      if(pipeRow.splitRole === "primary") return split.primaryQ;
+      if(pipeRow.splitRole === "secondary") return split.secondaryQ;
+      return 0; // role not assigned yet
+    }
+    return totalFlow;
+  }
+
+  // ====== SECTION: Pipe Hydraulics ======
+  function pipeInvertState(pipe) {
+    const US = parseFloat(pipe.upstreamInvert);
+    const DS = parseFloat(pipe.downstreamInvert);
+    const L  = parseFloat(pipe.length);
+    const hasUS = isFinite(US), hasDS = isFinite(DS), hasL = isFinite(L) && L > 0;
+    if (hasUS && hasDS && hasL) return { usInvert: US, dsInvert: DS, slope: (US - DS) / L, assumed: false };
+    if (!hasUS && hasDS && hasL) return { usInvert: DS + 0.1, dsInvert: DS, slope: 0.1 / L, assumed: true };
+    return { usInvert: hasUS ? US : null, dsInvert: hasDS ? DS : null, slope: parseFloat(pipe.slope), assumed: false };
+  }
+
+  function pipeEffectiveSlope(pipe){
+    return pipeInvertState(pipe).slope;
+  }
+
+  // Ideal minimum longitudinal slope for self-cleansing velocity (user criterion):
+  //   equivDiamIn >= 24"  ->  0.005 ft/ft (0.5%)
+  //   equivDiamIn <  24"  ->  0.010 ft/ft (1.0%)
+  // Returns null when geometry is incomplete. See docs/user-design-criteria.md.
+  function pipeIdealMinSlope(pipe){
+    const geo = pipeGeometry(pipe);
+    if(!geo || !isFinite(geo.equivDiamIn) || geo.equivDiamIn<=0) return null;
+    return geo.equivDiamIn >= 24 ? 0.005 : 0.010;
+  }
+
+  // Crown match at junctions (user criterion): the crown of an incoming pipe at
+  // its destination structure must be >= the crown of the outgoing pipe leaving
+  // that structure. Prevents backwater/sediment deposition at the junction.
+  // For flow splitters, compares against the Primary outgoing pipe.
+  // Returns null when the check can't be evaluated (no outgoing pipe, missing
+  // geometry, or missing inverts). See docs/user-design-criteria.md.
+  function pipeCrownMatchCheck(pipe){
+    if(!pipe || !pipe.toStructureId) return null;
+    const outs = getOutgoingPipes(pipe.toStructureId);
+    if(outs.length===0) return null;
+    const outPipe = outs.find(p=>p.splitRole==="primary") || outs[0];
+    if(outPipe===pipe) return null;
+    const geoIn = pipeGeometry(pipe), geoOut = pipeGeometry(outPipe);
+    if(!geoIn || !geoOut) return null;
+    const invIn = pipeInvertState(pipe), invOut = pipeInvertState(outPipe);
+    if(invIn.dsInvert===null || invOut.usInvert===null) return null;
+    const crownIn  = invIn.dsInvert  + geoIn.equivDiamIn/12;
+    const crownOut = invOut.usInvert + geoOut.equivDiamIn/12;
+    return { crownIn, crownOut, deficit: crownOut - crownIn, ok: crownIn >= crownOut, outPipeId: outPipe.id };
+  }
+
+  function calcPipeRow(row){
+    const geo = pipeGeometry(row);
+    const designQ = pipeDesignQ(row);
+    if(!geo) return { areaSf:null, equivDiamIn:null, Qfull:null, V:null, pass:null, designQ };
+    const n = pipeEffectiveN(row), S = pipeEffectiveSlope(row);
+    const {V, Qfull} = manningFullFlow(n, geo.areaSf, geo.equivDiamIn, S);
+    return {
+      areaSf: geo.areaSf, equivDiamIn: geo.equivDiamIn,
+      Qfull, V, designQ,
+      pass: Qfull >= designQ,
+    };
+  }
+
+  // Full structure-loss + hydraulic-grade-line calc for one structure.
+  // Recurses toward the outfall by pulling the downstream structure's
+  // already-solved elevation through this structure's PRIMARY outgoing pipe
+  // (for a Flow Splitter, the Secondary path is a separate branch that is
+  // resolved independently by its own downstream chain, but does not feed
+  // back into this structure's own elevation).
+  function computeStructureCalc(structureId, seen, stormOverride){
+    seen = seen || new Set();
+    const st = findStructure(structureId);
+    const warnings = [];
+    if(!st) return null;
+
+    const totalFlowInfo = computeTotalFlow(structureId, null, stormOverride);
+    const totalFlow = totalFlowInfo.Q;
+    const isSplitter = st.type === "splitter";
+    const splitInfo = isSplitter ? computeSplitterSplit(st, totalFlow) : null;
+
+    const outPipes = getOutgoingPipes(structureId);
+    let outPipe = null, outPipeFlow = totalFlow;
+    if(isSplitter){
+      const primary = outPipes.find(p=>p.splitRole==="primary");
+      const secondary = outPipes.find(p=>p.splitRole==="secondary");
+      if(!primary || !secondary) warnings.push("Flow splitter needs one Primary and one Secondary outgoing pipe (set Role on the Pipe Sizing & Capacity tab).");
+      if(outPipes.length>2) warnings.push("More than 2 outgoing pipes found on a flow splitter \u2014 only Primary/Secondary are used.");
+      outPipe = primary || outPipes[0] || null;
+      outPipeFlow = splitInfo.primaryQ;
+    } else {
+      if(outPipes.length>1) warnings.push("More than one outgoing pipe found \u2014 only the first is used for friction/HGL.");
+      outPipe = outPipes.length? outPipes[0] : null;
+    }
+
+    const isBase = st.forceElev || !outPipe;
+    if(isBase){
+      return {
+        structure: st, totalFlow, captured: totalFlowInfo.captured, inflow: totalFlowInfo.inflow,
+        outPipe, downstream:null, Sf:0, Hf:0, kbColumn:null, kb:0, Hb:0, Vout:0,
+        vhOut:0, egl: parseFloat(st.startElev)||0,
+        inflowCount:0, controlling:null, elevation: parseFloat(st.startElev)||0,
+        isBase:true, warnings, isSplitter, splitInfo,
+        crown: null, crownAssumed: false, pinned: false,
+        crownPass: null,
+        rimPass: st.rim!==""&&st.rim!=null ? (parseFloat(st.startElev)||0) <= parseFloat(st.rim)-1.0 : null,
+      };
+    }
+
+    if(seen.has(structureId)){
+      warnings.push("Circular structure reference detected \u2014 elevation cannot be resolved.");
+      return { structure:st, totalFlow, captured:totalFlowInfo.captured, inflow:totalFlowInfo.inflow, outPipe, downstream:null,
+        Sf:0, Hf:0, kbColumn:null, kb:0, Hb:0, Vout:0, vhOut:0, egl:NaN, inflowCount:0, controlling:null, elevation:NaN, isBase:false, warnings, isSplitter, splitInfo,
+        crown:null, crownAssumed:false, pinned:false, crownPass:null, rimPass:null };
+    }
+    seen.add(structureId);
+
+    const downstream = computeStructureCalc(outPipe.toStructureId, seen, stormOverride);
+    const downstreamElev = downstream ? downstream.elevation : 0;
+
+    const geo = pipeGeometry(outPipe);
+    let Sf=0, Hf=0, Vout=0;
+    if(geo){
+      const R = (geo.equivDiamIn/12)/4;
+      Sf = frictionSlope(outPipeFlow, pipeEffectiveN(outPipe), geo.areaSf, R);
+      Hf = Sf*(parseFloat(outPipe.length)||0);
+      Vout = geo.areaSf>0 ? totalFlow/geo.areaSf : 0;
+    } else {
+      warnings.push("Outgoing pipe geometry is incomplete \u2014 friction loss not computed.");
+    }
+
+    const kbColumn = KB_COLUMN_FOR_TYPE[st.type] || "bend";
+    const useCatalogKah = st.structureMode === "standard" || st.structureMode === "custom";
+    function kbForAngle(angleDeg) {
+      return useCatalogKah
+        ? kAhFromAngle(resolveStructureCategory(st), angleDeg)
+        : interpKb(kbColumn, angleDeg);
+    }
+    const inflowPipes = getIncomingPipes(structureId);
+    let kb=0, Hb=0, controlling=null;
+    if(inflowPipes.length===0){
+      kb = kbForAngle(0);
+    } else if(inflowPipes.length===1){
+      const angle = parseFloat(inflowPipes[0].angle)||0;
+      kb = kbForAngle(angle);
+    } else if(inflowPipes.length===2){
+      // MCDOT Drainage Design Criteria \u00a74.3.2.3 (Junctions), following the
+      // MSHA Highway Drainage Manual: compare each inflow's structure loss
+      // evaluated in the outgoing pipe; the pipe with the SMALLER loss
+      // provides the controlling angle, whose Kb is then applied to the
+      // full merged flow in the outgoing pipe.
+      const [p1,p2] = inflowPipes;
+      const a1 = parseFloat(p1.angle)||0, a2 = parseFloat(p2.angle)||0;
+      const Q1 = pipeDesignQ(p1, null, stormOverride), Q2 = pipeDesignQ(p2, null, stormOverride);
+      const A3 = geo ? geo.areaSf : 0;
+      const V1_3 = A3>0? Q1/A3:0, V2_3 = A3>0? Q2/A3:0;
+      const Kb1 = kbForAngle(a1), Kb2 = kbForAngle(a2);
+      const Lv1 = Kb1*V1_3*V1_3/(2*G), Lv2 = Kb2*V2_3*V2_3/(2*G);
+      const vc = Lv1>Lv2 ? a2 : a1;
+      kb = kbForAngle(vc);
+      controlling = { p1,p2,a1,a2,Q1,Q2,V1_3,V2_3,Kb1,Kb2,Lv1,Lv2,vc };
+    } else {
+      warnings.push(inflowPipes.length+" inflow pipes found \u2014 the controlling-angle method only supports up to 2. Hb not computed; verify manually.");
+      kb = null;
+    }
+    Hb = (kb==null) ? 0 : kb*Vout*Vout/(2*G);
+
+    const hec22Elevation = downstreamElev + Hf + Hb;
+    const invSt = pipeInvertState(outPipe);
+    const crownAssumed = invSt.assumed;
+    const crown = (geo && invSt.usInvert !== null) ? invSt.usInvert + geo.equivDiamIn/12 : null;
+    const rim = (st.rim!==""&&st.rim!=null) ? parseFloat(st.rim) : null;
+
+    // HEC-22 only (Spec 6): the upstream HGL is the HEC-22 chain value —
+    // no crown pin. Dropped support for the legacy both-end crown floor;
+    // see docs/superpowers/specs/2026-11-27-spec6-drop-legacy-hgl-method-design.md.
+    let elevation = hec22Elevation;
+    let pinned = false;
+
+    // EGL at the structure = upstream HGL + velocity head in the outgoing pipe.
+    const vhOut = Vout*Vout/(2*G);
+    const egl = elevation + vhOut;
+
+    return {
+      structure: st, totalFlow, captured: totalFlowInfo.captured, inflow: totalFlowInfo.inflow,
+      outPipe, outPipeFlow, downstream, downstreamElev, Sf, Hf, kbColumn, kb, Hb, Vout, vhOut, egl,
+      inflowCount: inflowPipes.length, inflowPipes, controlling, useCatalogKah,
+      elevation, hec22Elevation, pinned, isBase:false, warnings, isSplitter, splitInfo,
+      crown, crownAssumed,
+      crownPass: crown!==null ? elevation<=crown+1.0 : null,
+      rimPass: rim!==null ? elevation<=rim-1.0 : null,
+    };
+  }
+
+  // Spec 6: HGL method is always HEC-22. Helpers kept for forward-compat
+  // but no longer distinguish "conservative" from "hec22" — any input
+  // returns "hec22".
+  function hglMethodFromLabel(_v){
+    return "hec22";
+  }
+
+  // Human-readable label for the selected HGL method, used on detail/print sheets.
+  function hglMethodLabel(){
+    return (state.hydraulics && state.hydraulics.hglMethod) === "conservative"
+      ? "Conservative (crown-pinned HGL)" : "HEC-22 (standard)";
+  }
+
 
   window.__calcEngine = {
     setState, getState,
@@ -479,5 +1013,24 @@
     G, STRUCTURE_CATALOG, KB_COLUMN_FOR_TYPE,
     MDSHA_INTENSITY, MOCO_INTENSITY, NOAA_ATLAS14,
     TR55_SHALLOW_CP, TR55_SHEET_N, TR55_CHANNEL_N, TR55_SEGMENT_TYPES,
+    // undocumented deps of the moved block (see note above)
+    TABLE46, nextId, availableStorms,
+    // geometry + Manning
+    circularAreaSf, ellipticalLookup, pipeGeometry, manningFullFlow,
+    pipeEffectiveN, frictionSlope, interpKb, kAhFromAngle, resolveStructureCategory,
+    // state lookups
+    findStructure, findDrainage, findPipe,
+    getOutgoingPipes, getIncomingPipes, getOutgoingPipe, capturedQFor,
+    // flow accumulation
+    computeSplitterSplit, computeTotalFlow, computeContributingArea, pipeDesignQ,
+    // pipe invert / slope
+    pipeInvertState, pipeEffectiveSlope, pipeIdealMinSlope, pipeCrownMatchCheck,
+    // per-row calcs
+    calcDrainageRow, calcPipeRow, computeStructureCalc,
+    // Tc / TR-55
+    computeTr55, tr55SegmentCalc, tr55SheetFlowTt, tr55ShallowVelocity,
+    tr55TravelTime, tr55ChannelVelocity, tr55DefaultSegment,
+    // HGL
+    hglMethodFromLabel, hglMethodLabel,
   };
 })();
