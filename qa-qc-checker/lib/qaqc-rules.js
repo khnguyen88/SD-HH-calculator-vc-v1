@@ -122,6 +122,22 @@
     hglRimWarnFt:   1,    // ft — MCDOT §4.3.1 p 41; PGCo I-2 p 10 (1 ft HGL freeboard below rim)
     hglCrownWarnFt: 1,    // ft — MCDOT §4.3.1 p 41 (1 ft above crown is the ceiling, so 1 ft either side of crown is the design-preference window)
     junctionDropWarnFt: 0.5, // ft — PGCo G-25 p 10 sources 2 ft; 0.5 ft warn is engineering judgment per citation table
+    /* RCP-001..006 are engine-fidelity judgments, not code requirements. The
+       citation table lists them as "engineering tolerance" without sourcing a
+       manual. HGL uses 0.01 ft because elevations are reported to 0.01 ft; a
+       divergence smaller than the reported precision is not a finding.
+       Tc uses 0.1 min as the warn floor because Tc is reported to the minute
+       in most workbooks; a sub-minute divergence is iterative-solver noise.
+       NOTE: These are the plan's thresholds, which differ from the citation
+       table's suggested values (table suggests 0.5 min warn / 1 min fail for
+       Tc and 0.1 ft warn / 0.3 ft fail for HGL). Per Task 7 threshold policy,
+       the plan's values govern because they were considered more carefully. */
+    rcpRelWarn:    0.01,  // 1% relative — engine-fidelity judgment
+    rcpRelFail:    0.05,  // 5% relative
+    rcpTcWarnMin:  0.1,   // min, absolute
+    rcpTcFailMin:  1.0,   // min, absolute
+    rcpHglWarnFt:  0.01,  // ft — elevations are reported to 0.01
+    rcpHglFailFt:  0.10,  // ft
   };
 
   function runOne(rule, model, recomputed){
@@ -153,6 +169,59 @@
     const out = [];
     for(const rule of active) out.push(...runOne(rule, model, recomputed));
     return out;
+  }
+
+  /* ---- RCP comparison -------------------------------------------------
+     One comparator, six rules. mode "rel" uses a relative tolerance with an
+     absolute floor so a near-zero stored value cannot produce Infinity;
+     mode "abs" compares in the quantity's own units. */
+  function compare(rule, label, units, mode, warnTol, failTol, pairs){
+    const out = [];
+    let evaluated = 0;
+    for(const { target, stored, live } of pairs){
+      const s = num(stored), v = num(live);
+      if(!Number.isFinite(s) || !Number.isFinite(v)) continue;
+      evaluated++;
+      let delta, shown, expected;
+      if(mode === "rel"){
+        const denom = Math.max(Math.abs(s), Math.abs(v), 1e-9);
+        delta = Math.abs(s - v) / denom;
+        shown = (delta * 100).toFixed(2) + "%";
+        expected = "within " + (warnTol * 100).toFixed(1) + "%";
+      } else {
+        delta = Math.abs(s - v);
+        shown = delta.toFixed(mode === "ft" ? 3 : 2) + " " + units;
+        expected = "within " + warnTol + " " + units;
+      }
+      const sev = delta > failTol ? "fail" : (delta > warnTol ? "warn" : null);
+      if(!sev) continue;
+      out.push(finding(rule, sev, target,
+        label + ": file says " + s.toFixed(3) + " " + units
+          + ", engine computes " + v.toFixed(3) + " " + units
+          + ". A stale cached column is the usual cause.",
+        expected, shown));
+    }
+    if(evaluated === 0){
+      return [finding(rule, "info", projectTarget(),
+        "Not evaluated — no stored value for " + label
+          + " is present in this file shape.", "—", "—")];
+    }
+    return out;
+  }
+
+  function pipePairs(m, rc, field){
+    return m.pipes.map((p, i) => ({
+      target: pipeTarget(p),
+      stored: rc.stored.pipes[i] ? rc.stored.pipes[i][field] : NaN,
+      live:   rc.pipes[i] ? rc.pipes[i][field] : NaN,
+    }));
+  }
+  function drainagePairs(m, rc, field){
+    return m.drainage.map((d, i) => ({
+      target: structTarget(d),
+      stored: rc.stored.drainage[i] ? rc.stored.drainage[i][field] : NaN,
+      live:   rc.drainage[i] ? rc.drainage[i][field] : NaN,
+    }));
   }
 
   const rules = [
@@ -635,6 +704,47 @@
         }
         return res;
       } },
+
+    { id: "RCP-001", category: "recompute", title: "Stored design Q diverges from recomputed",
+      citation: { source: "engine fidelity", section: "—",
+                  note: "Spec 8a calc engine is the reference." },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){ return compare(this, "Design Q", "cfs", "rel",
+        T.rcpRelWarn, T.rcpRelFail, pipePairs(m, rc, "designQ")); } },
+
+    { id: "RCP-002", category: "recompute", title: "Stored full-flow capacity diverges from recomputed",
+      citation: { source: "engine fidelity", section: "—",
+                  note: "Manning's full-flow capacity." },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){ return compare(this, "Qfull", "cfs", "rel",
+        T.rcpRelWarn, T.rcpRelFail, pipePairs(m, rc, "qFull")); } },
+
+    { id: "RCP-003", category: "recompute", title: "Stored velocity diverges from recomputed",
+      citation: { source: "engine fidelity", section: "—", note: "—" },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){ return compare(this, "Velocity", "fps", "rel",
+        T.rcpRelWarn, T.rcpRelFail, pipePairs(m, rc, "velocity")); } },
+
+    { id: "RCP-004", category: "recompute", title: "Stored time of concentration diverges from recomputed",
+      citation: { source: "engine fidelity", section: "—",
+                  note: "TR-55 segmental Tc." },
+      requires: ["drainage", "recomputed"],
+      eval(m, rc){ return compare(this, "Tc", "min", "abs",
+        T.rcpTcWarnMin, T.rcpTcFailMin, drainagePairs(m, rc, "tc")); } },
+
+    { id: "RCP-005", category: "recompute", title: "Stored rainfall intensity diverges from recomputed",
+      citation: { source: "engine fidelity", section: "—",
+                  note: "Intensity from the stated source at the stated Tc." },
+      requires: ["drainage", "recomputed"],
+      eval(m, rc){ return compare(this, "Intensity", "in/hr", "rel",
+        T.rcpRelWarn, T.rcpRelFail, drainagePairs(m, rc, "intensity")); } },
+
+    { id: "RCP-006", category: "recompute", title: "Stored HGL elevation diverges from recomputed",
+      citation: { source: "engine fidelity", section: "—",
+                  note: "HEC-22 EGL walk with d/s crown floor (Spec 6)." },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){ return compare(this, "HGL", "ft", "ft",
+        T.rcpHglWarnFt, T.rcpHglFailFt, pipePairs(m, rc, "hgl")); } },
   ];
 
   const OVERLAYS = { none: [] };
