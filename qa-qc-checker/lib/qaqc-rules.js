@@ -140,6 +140,17 @@
     rcpHglFailFt:  0.10,  // ft
   };
 
+  /* ---- Config enums, mirroring the calculator's own state --------------
+     INT-001 fails on anything outside these; the reader's defaults are
+     members, so a defaulted value is valid rather than suspicious. */
+  const CONFIG_ENUMS = {
+    junctionAngleRule:   ["smaller-loss", "controlling-angle", "flow-weighted"],
+    hglCrownCeilingRule: ["crown-plus-1ft", "crown", "none"],
+  };
+  const KNOWN_CONTRACT_VERSIONS = [1, 2];
+
+  const PGCO = "PG County Design Review Checklist — Storm Drain and Paving";
+
   function runOne(rule, model, recomputed){
     const missing = (rule.requires || []).filter(k => {
       const probe = AVAILABILITY[k];
@@ -745,6 +756,143 @@
       requires: ["pipes", "recomputed"],
       eval(m, rc){ return compare(this, "HGL", "ft", "ft",
         T.rcpHglWarnFt, T.rcpHglFailFt, pipePairs(m, rc, "hgl")); } },
+
+    { id: "CHK-001", category: "checklist", title: "Project name, designer, or date missing",
+      citation: { source: PGCO, section: "General", note: "—" },
+      requires: [],
+      eval(m){
+        const rs = m.rainfallSettings || {};
+        const blanks = [];
+        if(!String((m.config && m.config.projectName) || "").trim()){
+          blanks.push("project name");
+        }
+        if(!String(rs["Designer"] || "").trim()) blanks.push("designer");
+        if(!String(rs["Date"] || "").trim()) blanks.push("date");
+        if(!blanks.length) return [];
+        return [finding(this, "warn", projectTarget(),
+          "Missing: " + blanks.join(", ") + ".",
+          "all three populated", blanks.length + " blank")];
+      } },
+
+    { id: "CHK-002", category: "checklist", title: "Design return period not stated",
+      citation: { source: PGCO, section: "General", note: "—" },
+      requires: [],
+      eval(m){
+        const rs = m.rainfallSettings || {};
+        const storm = String(rs["Design Storm"]
+          || (m.hydraulics && m.hydraulics.pipeStorm) || "").trim();
+        if(storm) return [];
+        return [finding(this, "warn", projectTarget(),
+          "No design storm / return period stated anywhere in the file.",
+          "design storm stated", "(blank)")];
+      } },
+
+    { id: "CHK-003", category: "checklist", title: "Rainfall source not cited",
+      citation: { source: PGCO, section: "Hydrology", note: "—" },
+      requires: [],
+      eval(m){
+        const rs = m.rainfallSettings || {};
+        const src = String(rs["Rainfall Source"] || "").trim();
+        if(src) return [];
+        return [finding(this, "warn", projectTarget(),
+          "No rainfall source cited — intensity values cannot be "
+            + "independently verified.",
+          "source cited", "(blank)")];
+      } },
+
+    { id: "CHK-004", category: "checklist", title: "Structure has no type assigned",
+      citation: { source: PGCO, section: "Structures", note: "—" },
+      requires: ["structures"],
+      eval(m){
+        const out = [];
+        for(const s of m.structures){
+          if(String(s.type || "").trim()) continue;
+          out.push(finding(this, "warn", structTarget(s),
+            "No structure type assigned, so no junction-loss coefficient "
+              + "can be selected.",
+            "type assigned", "(blank)"));
+        }
+        return out;
+      } },
+
+    { id: "CHK-005", category: "checklist", title: "Pipe missing material or Manning's n",
+      citation: { source: PGCO, section: "Storm Drain", note: "—" },
+      requires: ["pipes"],
+      eval(m){
+        const out = [];
+        for(const p of m.pipes){
+          if(has(p.n)) continue;
+          out.push(finding(this, "warn", pipeTarget(p),
+            "No Manning's n stated, so capacity and velocity cannot be "
+              + "verified.",
+            "n stated", "(blank)"));
+        }
+        return out;
+      } },
+
+    { id: "CHK-006", category: "checklist", title: "Tailwater / outfall condition not stated",
+      citation: { source: PGCO, section: "Outfall", note: "—" },
+      requires: [],
+      eval(m){
+        const rs = m.rainfallSettings || {};
+        const tw = String(rs["Tailwater Condition"] || "").trim();
+        if(tw) return [];
+        return [finding(this, "warn", projectTarget(),
+          "No tailwater or outfall condition stated. The HGL walk was "
+            + "recomputed assuming a free outfall at the terminal invert; "
+            + "a submerged outfall would raise every elevation upstream.",
+          "tailwater condition stated", "(blank — free outfall assumed)")];
+      } },
+
+    { id: "INT-001", category: "integrity", title: "Config toggle outside its valid enum",
+      citation: { source: "template contract", section: "Config sheet",
+                  note: "—" },
+      requires: ["config"],
+      eval(m){
+        const out = [];
+        for(const [key, allowed] of Object.entries(CONFIG_ENUMS)){
+          const v = String(m.config[key] || "");
+          if(allowed.includes(v)) continue;
+          out.push(finding(this, "fail", projectTarget(),
+            "Config." + key + " is \"" + v + "\", which the calculator "
+              + "cannot interpret. Expected one of: " + allowed.join(", ")
+              + ".",
+            allowed.join(" | "), v || "(blank)"));
+        }
+        return out;
+      } },
+
+    { id: "INT-002", category: "integrity", title: "Unrecognized template contract version",
+      citation: { source: "template contract", section: "Config B7",
+                  note: "—" },
+      requires: ["config"],
+      eval(m){
+        const v = num(m.config.contractVersion);
+        if(KNOWN_CONTRACT_VERSIONS.includes(v)) return [];
+        return [finding(this, "warn", projectTarget(),
+          "Contract version " + (Number.isFinite(v) ? v : "(blank)")
+            + " is not one this checker knows ("
+            + KNOWN_CONTRACT_VERSIONS.join(", ") + "). Columns may have "
+            + "moved, so every geometry finding below is suspect.",
+          KNOWN_CONTRACT_VERSIONS.join(" | "),
+          Number.isFinite(v) ? String(v) : "(blank)")];
+      } },
+
+    { id: "INT-003", category: "integrity", title: "HGL method inconsistent with the computed columns",
+      citation: { source: "template contract", section: "Config B5",
+                  note: "Spec 6 removed the both-end crown floor method; "
+                      + "HEC-22 is the only method." },
+      requires: ["config"],
+      eval(m){
+        const label = String(m.config.hglMethod || "");
+        if(/hec[-\s]?22/i.test(label)) return [];
+        return [finding(this, "warn", projectTarget(),
+          "Config states HGL method \"" + label + "\". Spec 6 removed the "
+            + "legacy both-end crown floor method; the computed columns in "
+            + "this file were produced by HEC-22 regardless of this label, "
+            + "so the label is stale.",
+          "a HEC-22 method label", label || "(blank)")];
+      } },
   ];
 
   const OVERLAYS = { none: [] };
