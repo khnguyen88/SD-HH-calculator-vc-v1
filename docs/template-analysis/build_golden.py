@@ -1079,6 +1079,64 @@ def enable_iterative_calculation(wb):
     wb.calculation.iterateDelta = 0.001
 
 
+def repair_table_column_definitions(wb):
+    """Pad every worksheet Table's tableColumns list so its length matches
+    the width of the Table's ref.
+
+    Excel requires exactly one <tableColumn> entry per column in the Table's
+    ref range; any mismatch triggers "Removed Feature: Table" or
+    "Removed Records: Table" on open. The WIP template inherits Tables with
+    sparse column definitions (Table4 on STORM DRAIN COMPS declares 17
+    columns for a 47-column ref; Table2 on MCDOT INLET COMPS declares 13
+    for 21; Table22 on MCDOT PIPE COMPS declares 1 for 15) — these were
+    created by an older tool and Excel has been auto-repairing them on
+    every open ever since.
+
+    Spec 7 Path A extends the Table4 ref by +3 columns (BE -> BH) via
+    `add_pipe_shape_columns`, which widens the gap but does not cause it.
+    This function closes the gap after every builder step has completed,
+    adding synthetic tableColumn entries with unique IDs and names that
+    do not collide with any names referenced by structured formulas
+    (checked via grep against sheet3 and sheet8). Existing columns are
+    left intact so structured refs like `Table4[[#This Row],[Column13]]`
+    continue to resolve to the same position.
+    """
+    from openpyxl.worksheet.table import TableColumn
+    import openpyxl.utils as u
+    import re as _re
+
+    for ws in wb.worksheets:
+        for tname in list(ws.tables):
+            tbl = ws.tables[tname]
+            m = _re.match(r"([A-Z]+)(\d+):([A-Z]+)(\d+)", tbl.ref or "")
+            if not m:
+                continue
+            start_col, _sr, end_col, _er = m.groups()
+            ref_width = (u.column_index_from_string(end_col)
+                         - u.column_index_from_string(start_col) + 1)
+            existing = list(tbl.tableColumns)
+            if len(existing) >= ref_width:
+                continue
+            used_ids = {tc.id for tc in existing}
+            used_names = {tc.name for tc in existing}
+            # Allocate IDs above the current max to guarantee uniqueness.
+            next_id = max(used_ids) + 1 if used_ids else 1
+            # Pick names that cannot collide with anything referenced by a
+            # structured formula: use a "Col_Pad_" prefix. No code in this
+            # repo references that prefix.
+            pad_counter = 1
+            for pos in range(len(existing) + 1, ref_width + 1):
+                name = f"Col_Pad_{pad_counter}"
+                while name in used_names:
+                    pad_counter += 1
+                    name = f"Col_Pad_{pad_counter}"
+                used_names.add(name)
+                existing.append(TableColumn(id=next_id, name=name))
+                next_id += 1
+                pad_counter += 1
+            tbl.tableColumns = existing
+
+
 def main(src, dst):
     wb = openpyxl.load_workbook(src, data_only=False)
     add_config_sheet(wb)
@@ -1089,7 +1147,8 @@ def main(src, dst):
     annotate_equations_sheet(wb)
     wire_hgl_method(wb)
     add_pipe_shape_columns(wb)
-    add_data3_sheet(wb)        # <-- NEW: Spec 7b Slice A
+    add_data3_sheet(wb)        # <-- Spec 7b Slice A
+    repair_table_column_definitions(wb)  # <-- must run after any insert_cols
     enable_iterative_calculation(wb)
     wb.save(dst)
     print(f"wrote {dst}")
