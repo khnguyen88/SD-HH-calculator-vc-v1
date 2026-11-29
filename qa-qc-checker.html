@@ -905,19 +905,52 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     if(row.shape==="circular"){
       const d = parseFloat(row.size);
       if(!isFinite(d) || d<=0) return null;
-      return { areaSf: circularAreaSf(d), equivDiamIn: d };
+      return {
+        areaSf: circularAreaSf(d),
+        equivDiamIn: d,
+        hydraulicRadiusFt: (d/12) / 4,
+      };
+    } else if(row.shape==="rectangular"){
+      // Spec 7b Task 6: rectangular branch. size is "<W>x<H>" in inches.
+      // Area and hydraulic radius use true closed-conduit geometry; the
+      // equivDiamIn field matches the xlsx BK formula (2BH/(B+H)) for
+      // callers that need a single diameter-like scalar for display.
+      const parts = String(row.size||"").toLowerCase().split(/x/);
+      const w = parseFloat(parts[0]), h = parseFloat(parts[1]);
+      if(!isFinite(w) || !isFinite(h) || w<=0 || h<=0) return null;
+      const areaSf = (w*h)/144;
+      const perimeterFt = 2*(w+h)/12;
+      return {
+        areaSf,
+        equivDiamIn: 2*w*h/(w+h),
+        hydraulicRadiusFt: areaSf / perimeterFt,
+      };
     } else {
+      // elliptical (default; also covers blank/unknown shape for backwards
+      // compatibility with legacy rows that only recorded span/rise).
       const parts = String(row.size||"").toLowerCase().split(/x/);
       const span = parseFloat(parts[0]), rise = parseFloat(parts[1]);
       if(!isFinite(span) || !isFinite(rise)) return null;
       const look = ellipticalLookup(span, rise);
       if(!look) return null;
-      return { areaSf: look.earea, equivDiamIn: look.cdia };
+      return {
+        areaSf: look.earea,
+        equivDiamIn: look.cdia,
+        // Elliptical keeps the circular-equivalent R so the engine's
+        // characterization baseline is preserved. partial_flow_tables.py
+        // is the source of truth if a reviewer wants true elliptical R.
+        hydraulicRadiusFt: (look.cdia/12) / 4,
+      };
     }
   }
 
-  function manningFullFlow(n, areaSf, equivDiamIn, slope){
-    const R = (equivDiamIn/12)/4;
+  function manningFullFlow(n, areaSf, equivDiamIn, slope, hydraulicRadiusFt){
+    // Backward compat: callers that pre-date Spec 7b pass four args and
+    // get the circle-only R = D/4 identity. New callers (rectangular,
+    // and any future shape that carries true geometry) pass an explicit R.
+    const R = (hydraulicRadiusFt != null)
+      ? hydraulicRadiusFt
+      : (equivDiamIn/12)/4;
     const V = (1.486/n) * Math.pow(R, 2/3) * Math.sqrt(Math.max(slope,0));
     const Qfull = V*areaSf;
     return {R, V, Qfull};
@@ -1221,7 +1254,15 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     const designQ = pipeDesignQ(row);
     if(!geo) return { areaSf:null, equivDiamIn:null, Qfull:null, V:null, pass:null, designQ };
     const n = pipeEffectiveN(row), S = pipeEffectiveSlope(row);
-    const {V, Qfull} = manningFullFlow(n, geo.areaSf, geo.equivDiamIn, S);
+    // Pass per-barrel R (if the geometry exposes it) so rectangular pipes
+    // use true R = A/P instead of the circle identity.
+    const {V, Qfull: QfullPerBarrel} = manningFullFlow(
+      n, geo.areaSf, geo.equivDiamIn, S, geo.hydraulicRadiusFt);
+    // Spec 7b Task 7: full-system Qfull is per-barrel capacity * barrelCount.
+    // Missing barrelCount defaults to 1 for backward compatibility.
+    const barrels = parseFloat(row.barrelCount);
+    const n_barrels = (isFinite(barrels) && barrels > 0) ? barrels : 1;
+    const Qfull = QfullPerBarrel * n_barrels;
     return {
       areaSf: geo.areaSf, equivDiamIn: geo.equivDiamIn,
       Qfull, V, designQ,
