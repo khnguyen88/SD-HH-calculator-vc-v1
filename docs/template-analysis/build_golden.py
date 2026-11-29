@@ -56,6 +56,30 @@ def _find_free_column_for_helper(ws, start_col_letter="BE"):
         f"no free column found for AR_min helper near {start_col_letter}"
     )
 
+# ----- Spec 7b Task 5: Config comparison block data -----
+# Reference rows for the J3:O20 comparison block on the Config sheet.
+# Depth values precomputed from partial_flow_tables (same math as the CSVs
+# that feed DATA3) so the block is stable across workbook rebuilds.
+# Equivalent-d column for rectangular rows is intentionally None — spec
+# correction 5 flags that combination as invalid.
+COMPARISON_BLOCK_ROWS = (
+    # (shape,         size_label, depth_per_shape_ft, depth_equiv_d_ft, note)
+    ("elliptical",    "23x14",    0.613,              0.805,            "ASCE 23x14 at Q/Qf=0.75"),
+    ("elliptical",    "30x19",    0.832,              1.093,            "ASCE 30x19 at Q/Qf=0.75"),
+    ("elliptical",    "34x22",    0.963,              1.265,            "ASCE 34x22 at Q/Qf=0.75"),
+    ("elliptical",    "38x24",    1.051,              1.380,            "ASCE 38x24 at Q/Qf=0.75"),
+    ("elliptical",    "48x30",    1.314,              1.725,            "ASCE 48x30 at Q/Qf=0.75"),
+    ("elliptical",    "68x43",    1.883,              2.473,            "ASCE 68x43 at Q/Qf=0.75"),
+    ("elliptical",    "85x54",    2.365,              3.104,            "ASCE 85x54 at Q/Qf=0.75"),
+    ("elliptical",    "98x63",    2.759,              3.620,            "ASCE 98x63 at Q/Qf=0.75"),
+    ("elliptical",    "116x75",   3.284,              4.312,            "ASCE 116x75 at Q/Qf=0.75"),
+    ("elliptical",    "121x77",   3.371,              4.427,            "ASCE 121x77 at Q/Qf=0.75"),
+    ("rectangular",   "aspect 1", 0.600,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+    ("rectangular",   "aspect 2", 0.550,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+    ("rectangular",   "aspect 3", 0.525,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+    ("rectangular",   "aspect 4", 0.510,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+)
+
 CONFIG_ROWS = (
     # (name,                    default,                               list_options,                                                               citation)
     ("junctionAngleRule",       "smaller-loss",                       ("smaller-loss", "larger-loss"),
@@ -71,6 +95,12 @@ CONFIG_ROWS = (
      "HTML calculator toggle landed 2026-11-09; Spec 6 (commit 898504d) removed the "
      "legacy both-end crown floor method, so HEC-22 is now the only value. The cell and "
      "its named range are retained because the Spec 3 import contract reads Config!B5."),
+    ("partialFlowMethod",       "per-shape-lookup",                   ("per-shape-lookup", "equivalent-d"),
+     "Spec 7b: per-shape-lookup is the default and the only defensible choice for "
+     "anything depth-dependent (reported y, d/D, freeboard, the HGL walk that consumes "
+     "depth). equivalent-d overstates elliptical depth by 22-31% and understates "
+     "rectangular area by 22-25% — it exists only to reproduce output from a prior "
+     "submittal and must not be selected for new design work."),
 )
 
 
@@ -80,7 +110,7 @@ def add_config_sheet(wb):
     if CONFIG_SHEET_NAME in wb.sheetnames:
         del wb[CONFIG_SHEET_NAME]
     # Also drop any stale defined names so we don't double-register.
-    for name in ("junctionAngleRule", "hglCrownCeilingRule", "hglMethod"):
+    for name in ("junctionAngleRule", "hglCrownCeilingRule", "hglMethod", "partialFlowMethod"):
         if name in wb.defined_names:
             del wb.defined_names[name]
 
@@ -143,14 +173,52 @@ def add_config_sheet(wb):
             attr_text=f"{CONFIG_SHEET_NAME}!$B${row_idx}",
         )
 
-    # Hide helper columns E-G.
-    for col_letter in ("E", "F", "G"):
+    # Hide helper columns E-G-H (one per toggle; count derived from
+    # CONFIG_ROWS so adding a fifth toggle in the future adds I without
+    # a separate edit here).
+    for i in range(len(CONFIG_ROWS)):
+        col_letter = openpyxl.utils.get_column_letter(5 + i)  # E=5, F=6, G=7, H=8, ...
         ws.column_dimensions[col_letter].hidden = True
 
     # Column widths.
     ws.column_dimensions["A"].width = 22
     ws.column_dimensions["B"].width = 38
     ws.column_dimensions["C"].width = 70
+
+    # ----- Comparison block at J3:O20 (Spec 7b Task 5) -----
+    # Side-by-side depth comparison between per-shape-lookup and
+    # equivalent-d, for a stable set of ASCE elliptical sizes and all
+    # four rectangular aspects. Static values only — no live SDC deps.
+    cmp_headers = ("Shape", "Size", "Depth (per-shape)", "Depth (equiv-d)",
+                   "Δ Depth (ft)", "Note")
+    for c_offset, h in enumerate(cmp_headers):
+        cell = ws.cell(row=3, column=10 + c_offset, value=h)
+        cell.font = label_font
+        cell.alignment = Alignment(horizontal="center", wrap_text=True)
+
+    for i, (shape, size, d_per, d_eqv, note) in enumerate(COMPARISON_BLOCK_ROWS):
+        r = 4 + i
+        if r > 20:
+            raise RuntimeError(
+                f"COMPARISON_BLOCK_ROWS overflow: row {r} would exceed J3:O20"
+            )
+        ws.cell(row=r, column=10, value=shape)              # J
+        ws.cell(row=r, column=11, value=size)               # K
+        ws.cell(row=r, column=12, value=d_per).font = mono  # L
+        if d_eqv is not None:
+            ws.cell(row=r, column=13, value=d_eqv).font = mono  # M
+        # N: delta formula. If M is blank, delta is blank too.
+        ws.cell(row=r, column=14,
+                value=f'=IF(M{r}="","",ROUND(L{r}-M{r},3))').font = mono
+        ws.cell(row=r, column=15, value=note).font = cite_font  # O
+
+    # Column widths for the comparison block.
+    ws.column_dimensions["J"].width = 14
+    ws.column_dimensions["K"].width = 12
+    ws.column_dimensions["L"].width = 20
+    ws.column_dimensions["M"].width = 20
+    ws.column_dimensions["N"].width = 14
+    ws.column_dimensions["O"].width = 42
 
 
 def _clear_prior_junction_helper(ws):
@@ -787,6 +855,17 @@ def add_pipe_shape_columns(wb):
     ws["BI8"] = "A (sf per barrel)"
     ws["BJ8"] = "R (ft per barrel)"
     ws["BK8"] = "D_eq (in)"
+    # Spec 7b Slice B Task 4: BL = DATA3 block-start row helper.
+    # Resolves which 100-row partial-flow block on DATA3 this pipe uses.
+    #   - elliptical: MATCH "<O>x<P>" (e.g. "23x14") against DATA3!A2:A1601.
+    #     Each size repeats 100 times; MATCH exact-match lands on the first
+    #     occurrence. Block-start row = MATCH-relative-position + 1
+    #     (shift of +1 because the search range starts at row 2).
+    #   - rectangular: aspect = ROUND(O/P, 0) ∈ {1,2,3,4}; MATCH that
+    #     integer against DATA3!F2:F401 (same 100-row-block layout).
+    #     Block-start row = MATCH + 1.
+    #   - circular: no block; return "" (circular uses DATA2 either way).
+    ws["BL8"] = "DATA3 block start (per-shape)"
 
     for r in range(PIPE_DATA_ROW_START, PIPE_DATA_ROW_END + 1):
         # BK: equivalent diameter (in), shape-aware.
@@ -827,7 +906,165 @@ def add_pipe_shape_columns(wb):
         ws[f"AY{r}"] = f'=IF(M{r}="","",M{r}/Q{r})'
         ws[f"AZ{r}"] = f'=BK{r}'
 
+        # ----- Spec 7b Slice B Task 4: partial-flow branch -----
+        # BL: DATA3 block-start row. MATCH returns 1-based relative position
+        # inside the search range (A2:A1601 or F2:F401). Block starts at
+        # row = relative_position + 1 (since the range starts at row 2 and
+        # each size/aspect repeats in 100-row blocks, first occurrence is
+        # the top of its block). Circular returns "".
+        ws[f"BL{r}"] = (
+            f'=IF(N{r}="elliptical",'
+            f'IFERROR(MATCH(O{r}&"x"&P{r},DATA3!$A$2:$A$1601,0)+1,""),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(MATCH(ROUND(IF(P{r}=0,"",O{r}/P{r}),0),DATA3!$F$2:$F$401,0)+1,""),'
+            f'""))'
+        )
+
+        # BC: depth ratio Y/D0. Branch on partialFlowMethod.
+        #   equivalent-d: legacy DATA2 lookup (circular/elliptical);
+        #                 rectangular → "" (spec correction 5: invalid).
+        #   per-shape-lookup: VLOOKUP a_ratio against the DATA3 block
+        #                 addressed via BL. Key = Q_per_barrel / Q_full =
+        #                 AY/W; this is the a_ratio (first-order).
+        # For elliptical the DATA3 block's a_ratio key is column C and
+        # y_ratio is column D. For rectangular, a_ratio is column H and
+        # y_ratio is column G (y_over_h at F+1=G, a_over_bh at F+2=H in the
+        # rectangular layout). But the plan calls for column-2 lookup
+        # within a $H:$I range — a_over_bh at H, r_over_h at I — so we
+        # lose y. Reverse: the rectangular range must be $G$...:$H$... with
+        # a_ratio at H (col 2) and y_ratio at G (col 1); VLOOKUP wants the
+        # key column leftmost, so we need a different layout. The correct
+        # per-shape depth lookup for rectangular uses the pair (a_ratio,
+        # y_ratio) ordered as (H, G) — but VLOOKUP's key column must be
+        # leftmost. So for rectangular depth we address G:H with the key
+        # column arrangement given by DATA3's native (y_over_h, a_over_bh)
+        # order, i.e. we cannot use VLOOKUP; INDEX+MATCH instead. Since
+        # the elliptical layout has a_over_afull at C and y_over_rise at
+        # B (col 2 of A:D), the elliptical lookup also needs INDEX+MATCH
+        # because VLOOKUP requires the key column to be first in the
+        # range. Use INDEX(y_col, MATCH(a_ratio, a_col, 1)) with sorted
+        # a-columns for approximate-match. The DATA3 CSVs ARE monotonic
+        # increasing in a_ratio per Slice A's contract.
+        ws[f"BC{r}"] = (
+            f'=IF(partialFlowMethod="equivalent-d",'
+            f'IF(N{r}="rectangular","",'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,2),"")),'
+            f'IF(N{r}="elliptical",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$B$"&BL{r}&":$B$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$C$"&BL{r}&":$C$"&(BL{r}+99)),1)),""),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$G$"&BL{r}&":$G$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$H$"&BL{r}&":$H$"&(BL{r}+99)),1)),""),'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,2),""))))'
+        )
+
+        # BD: depth ft. Use BK (shape-aware D_eq, in).
+        ws[f"BD{r}"] = f'=IFERROR(BC{r}*BK{r}/12,"")'
+
+        # BE: area ratio A/A_full. Same branching as BC. For the per-shape
+        # branch, AY/W (Q/Q_full) is used as the first-order a_ratio
+        # approximation — the true relationship is
+        # Q/Q_full = (A/A_full) * (R/R_full)^(2/3), so this treats the
+        # (R/R_full)^(2/3) factor as ~1 near design flow. The INDIRECT
+        # lookup returns the snapped a_ratio from DATA3's monotonic table,
+        # which both satisfies the Slice B contract (parallel to BC) and
+        # tolerates CSV discretization. equivalent-d is rectangular-invalid.
+        ws[f"BE{r}"] = (
+            f'=IF(partialFlowMethod="equivalent-d",'
+            f'IF(N{r}="rectangular","",'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,3),"")),'
+            f'IF(N{r}="elliptical",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$C$"&BL{r}&":$C$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$C$"&BL{r}&":$C$"&(BL{r}+99)),1)),""),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$H$"&BL{r}&":$H$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$H$"&BL{r}&":$H$"&(BL{r}+99)),1)),""),'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,3),""))))'
+        )
+
+        # BF: area sf (per barrel). Shape-aware denominator: rectangular =
+        # O*P/144, elliptical = PI*O*P/(4*144), circular = (BK/12)^2 * PI/4
+        # (D_eq^2 * PI/4). For the equivalent-d circular/elliptical legacy
+        # path, BE is A/D_eq^2 so A = BE * (D_eq/12)^2 (D_eq = BK).
+        # For the per-shape path, BE is A/A_full so A = BE * A_full.
+        # Branch on method to pick the right multiplier.
+        ws[f"BF{r}"] = (
+            f'=IF(partialFlowMethod="equivalent-d",'
+            f'IF(N{r}="rectangular","",'
+            f'IFERROR(BE{r}*(BK{r}/12)^2,"")),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(BE{r}*O{r}*P{r}/144,""),'
+            f'IF(N{r}="elliptical",'
+            f'IFERROR(BE{r}*PI()*O{r}*P{r}/(4*144),""),'
+            f'IFERROR(BE{r}*PI()*(BK{r}/12)^2/4,""))))'
+        )
+
+        # BG: velocity fps. Per-barrel Q / per-barrel area. Unchanged.
+        ws[f"BG{r}"] = f'=IFERROR(AY{r}/BF{r},"")'
+
     return wb
+
+
+DATA3_SHEET_NAME = "DATA3"
+
+
+def add_data3_sheet(wb):
+    """Create the DATA3 per-shape partial-flow lookup sheet.
+
+    Elliptical block at A:D (1601 rows), rectangular block at F:I
+    (401 rows), column E intentionally blank as separator. Row 1 is
+    headers; data starts at row 2. See the Slice A plan for the layout
+    contract Slice B depends on.
+    """
+    import csv
+    import os
+
+    from openpyxl.styles import Font
+
+    # Idempotent: rebuild from scratch on every run.
+    if DATA3_SHEET_NAME in wb.sheetnames:
+        del wb[DATA3_SHEET_NAME]
+    ws = wb.create_sheet(DATA3_SHEET_NAME)
+    ws.sheet_properties.tabColor = "6B7280"  # slate — "lookup data"
+    header_font = Font(bold=True)
+
+    this_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # Elliptical block A:D.
+    ell_csv = os.path.join(this_dir, "hds5_chart24_elliptical.csv")
+    headers_ell = ["size", "y_over_rise", "a_over_afull", "r_over_rfull"]
+    for c, h in enumerate(headers_ell, start=1):
+        cell = ws.cell(row=1, column=c, value=h)
+        cell.font = header_font
+    with open(ell_csv, newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        for r, row in enumerate(reader, start=2):
+            ws.cell(row=r, column=1, value=row["size"])
+            ws.cell(row=r, column=2, value=float(row["y_over_rise"]))
+            ws.cell(row=r, column=3, value=float(row["a_over_afull"]))
+            ws.cell(row=r, column=4, value=float(row["r_over_rfull"]))
+
+    # Rectangular block F:I; column E is a separator.
+    rect_csv = os.path.join(this_dir, "rectangular_partial_flow.csv")
+    headers_rect = ["aspect", "y_over_h", "a_over_bh", "r_over_h"]
+    for c_offset, h in enumerate(headers_rect, start=0):
+        cell = ws.cell(row=1, column=6 + c_offset, value=h)
+        cell.font = header_font
+    with open(rect_csv, newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        for r, row in enumerate(reader, start=2):
+            # "aspect" is written as "1" / "2" / "3" / "4" in the CSV; store
+            # it as an int so cell-value comparisons in tests are cleaner.
+            aspect_val = int(float(row["aspect"]))
+            ws.cell(row=r, column=6, value=aspect_val)
+            ws.cell(row=r, column=7, value=float(row["y_over_h"]))
+            ws.cell(row=r, column=8, value=float(row["a_over_bh"]))
+            ws.cell(row=r, column=9, value=float(row["r_over_h"]))
+
+    # Freeze the header row and set reasonable column widths.
+    ws.freeze_panes = "A2"
+    for col in ("A", "B", "C", "D", "F", "G", "H", "I"):
+        ws.column_dimensions[col].width = 14
 
 
 def enable_iterative_calculation(wb):
@@ -852,6 +1089,7 @@ def main(src, dst):
     annotate_equations_sheet(wb)
     wire_hgl_method(wb)
     add_pipe_shape_columns(wb)
+    add_data3_sheet(wb)        # <-- NEW: Spec 7b Slice A
     enable_iterative_calculation(wb)
     wb.save(dst)
     print(f"wrote {dst}")

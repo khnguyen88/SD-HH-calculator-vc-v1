@@ -30,16 +30,24 @@ def _assert_data2_clean(wb):
 
 
 def _assert_sdc_vlookup_intact(wb, path_a=False):
-    """WIP (pre-Path-A) VLOOKUPs at AZ/BB; golden (Path A, Spec 7) at BC/BE."""
+    """WIP (pre-Path-A) VLOOKUPs at AZ/BB; golden (Path A, Spec 7) at BC/BE.
+
+    Spec 7b Slice B wraps the BC/BE formulas in a partialFlowMethod branch so
+    they are no longer a lone VLOOKUP. The invariant this test guards is that
+    the legacy DATA2 lookup is *still preserved somewhere in the formula* —
+    the equivalent-d branch — so a user selecting that mode gets the same
+    numbers as before. Asserting substring presence catches drift without
+    pinning the whole branching envelope.
+    """
     sdc = wb["STORM DRAIN COMPS"]
     if path_a:
         bc10 = sdc["BC10"].value
         be10 = sdc["BE10"].value
-        assert bc10 == '=IFERROR(VLOOKUP(BB10,DATA2!$A$2:$D$101,2),"")', (
-            f"BC10 formula drifted: {bc10!r}"
+        assert 'VLOOKUP(BB10,DATA2!$A$2:$D$101,2)' in bc10, (
+            f"BC10 lost its DATA2 VLOOKUP (col 2 / Y/D ratio): {bc10!r}"
         )
-        assert be10 == '=IFERROR(VLOOKUP(BB10,DATA2!$A$2:$D$101,3),"")', (
-            f"BE10 formula drifted: {be10!r}"
+        assert 'VLOOKUP(BB10,DATA2!$A$2:$D$101,3)' in be10, (
+            f"BE10 lost its DATA2 VLOOKUP (col 3 / A/D^2 ratio): {be10!r}"
         )
     else:
         az10 = sdc["AZ10"].value

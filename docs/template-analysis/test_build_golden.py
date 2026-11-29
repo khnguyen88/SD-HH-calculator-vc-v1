@@ -51,8 +51,9 @@ def test_skeleton_runs_end_to_end(golden_built):
     # Smoke test: builder completes end-to-end once every edit is
     # implemented. Until all tasks are done this test fails with
     # NotImplementedError - that's expected.
+    # Spec 7b Slice A added DATA3, bringing the total to 18.
     assert golden_built is not None
-    assert len(golden_built.sheetnames) == 17
+    assert len(golden_built.sheetnames) == 18
 
 
 def test_config_sheet_exists_and_is_last_tab(config_wb):
@@ -138,6 +139,79 @@ def test_config_citation_cells_populated(config_wb):
         )
 
 
+def test_config_offers_partial_flow_method(config_wb):
+    """Spec 7b Slice A: a fourth toggle on Config!B6 selects between
+    per-shape-lookup (default) and equivalent-d. The default must be
+    per-shape-lookup per spec corrections 4 and 5."""
+    ws = config_wb["Config"]
+    assert ws["A6"].value == "partialFlowMethod", (
+        f"expected row-6 label 'partialFlowMethod', got {ws['A6'].value!r}"
+    )
+    assert ws["B6"].value == "per-shape-lookup", (
+        f"default must be 'per-shape-lookup', got {ws['B6'].value!r}. "
+        "Equivalent-D depth error is 22-31% high (spec correction 4); the "
+        "default is settled."
+    )
+
+
+def test_config_partial_flow_method_helper_column_is_h(config_wb):
+    """Helper columns follow `5 + (row_idx - 3)`; row 6 → col 8 = H.
+    Both options must land in H3, H4; the hide list must include H."""
+    ws = config_wb["Config"]
+    assert ws["H3"].value == "per-shape-lookup"
+    assert ws["H4"].value == "equivalent-d"
+    assert ws["H5"].value in (None, ""), "only two options expected"
+    assert ws.column_dimensions["H"].hidden is True, (
+        "column H must be hidden alongside E/F/G"
+    )
+
+
+def test_config_partial_flow_method_dropdown_range(config_wb):
+    """Dropdown must address exactly its two helper cells, not a trailing
+    blank — this is the same bug test_config_offers_no_legacy_hgl_method
+    guards for hglMethod."""
+    ws = config_wb["Config"]
+    pf_dvs = [
+        dv for dv in ws.data_validations.dataValidation
+        if dv.type == "list" and any(str(r).strip() == "B6" for r in dv.sqref.ranges)
+    ]
+    assert len(pf_dvs) == 1, f"expected exactly one list DV on B6, got {len(pf_dvs)}"
+    assert pf_dvs[0].formula1 == "=$H$3:$H$4", (
+        f"partialFlowMethod dropdown range should be =$H$3:$H$4, got "
+        f"{pf_dvs[0].formula1!r}"
+    )
+
+
+def test_config_partial_flow_method_named_range(config_wb):
+    """Spec 3 import contract reads values via the toggle's named range.
+    Without it, the calculator would have to pin Config!B6 directly."""
+    assert "partialFlowMethod" in config_wb.defined_names
+    nr = config_wb.defined_names["partialFlowMethod"]
+    assert "Config!$B$6" in nr.attr_text, (
+        f"partialFlowMethod named range should point at Config!$B$6, got "
+        f"{nr.attr_text!r}"
+    )
+
+
+def test_config_partial_flow_method_citation_mentions_legacy_reproduction(config_wb):
+    """Config!C6 must state equivalent-d exists only to reproduce prior
+    submittals — so a reviewer can tell at a glance the two options are
+    not equivalent options, one is a legacy footgun."""
+    ws = config_wb["Config"]
+    text = ws["C6"].value or ""
+    low = text.lower()
+    assert "per-shape-lookup" in low or "per-shape" in low, (
+        "citation must name per-shape-lookup"
+    )
+    assert "equivalent-d" in low or "equivalent d" in low, (
+        "citation must name equivalent-d"
+    )
+    assert "reproduc" in low or "legacy" in low or "prior" in low, (
+        f"citation must say equivalent-d exists only to reproduce a prior "
+        f"submittal; got: {text!r}"
+    )
+
+
 def test_config_offers_no_legacy_hgl_method(config_wb):
     """Spec 6 deleted the legacy both-end crown floor method from the app, but
     the Config dropdown kept offering it — a value the calculator silently
@@ -180,6 +254,75 @@ def test_config_tab_color_set(config_wb):
     assert ws.sheet_properties.tabColor is not None, (
         "Config tab color should be set (amber per spec)"
     )
+
+
+# ---------------------------------------------------------------------------
+# Spec 7b Task 5: Config comparison block at J3:O20
+# ---------------------------------------------------------------------------
+
+def test_config_comparison_block_header_row(config_wb):
+    """Spec 7b Task 5: J3:O3 holds the header row for the method
+    comparison block."""
+    ws = config_wb["Config"]
+    assert ws["J3"].value == "Shape"
+    assert ws["K3"].value == "Size"
+    assert ws["L3"].value == "Depth (per-shape)"
+    assert ws["M3"].value == "Depth (equiv-d)"
+    assert ws["N3"].value == "Δ Depth (ft)"
+    assert ws["O3"].value == "Note"
+
+
+def test_config_comparison_block_rows_present(config_wb):
+    """Expect at least 10 data rows under the header; first is a known
+    elliptical case (23x14), row 17 is a rectangular case where the
+    equiv-d branch must surface as blank."""
+    ws = config_wb["Config"]
+    assert ws["J4"].value == "elliptical"
+    assert ws["K4"].value == "23x14"
+    row_17_shape = ws["J17"].value
+    assert row_17_shape == "rectangular", (
+        f"expected row 17 shape 'rectangular', got {row_17_shape!r}"
+    )
+
+
+def test_config_comparison_block_formulas_reference_both_methods(config_wb):
+    """L4 and M4 must be closed-form Python-computed constants, not
+    formulas — the block is a static reviewer summary, not a live calc.
+    This keeps the Config sheet self-contained (no cross-sheet deps that
+    would reprice when the SDC data changes). N4 is =L4-M4."""
+    ws = config_wb["Config"]
+    assert isinstance(ws["L4"].value, (int, float))
+    assert isinstance(ws["M4"].value, (int, float))
+    n4 = str(ws["N4"].value)
+    assert n4.startswith("="), f"N4 must be a formula, got {n4!r}"
+    assert "L4" in n4 and "M4" in n4
+
+
+def test_config_comparison_block_rectangular_equivd_blank(config_wb):
+    """Rectangular + equivalent-d is invalid — M column (equiv-d depth)
+    must be blank on rectangular rows."""
+    ws = config_wb["Config"]
+    for r in range(4, 21):
+        if ws.cell(row=r, column=10).value == "rectangular":
+            assert ws.cell(row=r, column=13).value in (None, ""), (
+                f"row {r} rectangular equiv-d depth must be blank, got "
+                f"{ws.cell(row=r, column=13).value!r}"
+            )
+
+
+def test_config_comparison_block_stays_in_j_through_o(config_wb):
+    """Nothing in row 21 or beyond, nothing right of column O."""
+    ws = config_wb["Config"]
+    for r in range(3, 21):
+        for col in range(16, 20):  # P..S
+            assert ws.cell(row=r, column=col).value in (None, ""), (
+                f"stray content at col {col} row {r}: "
+                f"{ws.cell(row=r, column=col).value!r}"
+            )
+    for col in range(10, 16):  # J..O
+        assert ws.cell(row=21, column=col).value in (None, ""), (
+            f"stray content past row 20 at col {col}"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -703,13 +846,21 @@ def test_invariants_zero_broken_defined_names(golden_built):
 
 
 def test_invariants_seventeen_sheets_config_last(golden_built):
-    assert len(golden_built.sheetnames) == 17
-    assert golden_built.sheetnames[-1] == "Config"
+    # Spec 7b Slice A added DATA3 (per-shape partial-flow lookup), bringing
+    # the sheet count to 18. Config is no longer the last tab because DATA3
+    # is created after it; the existing print-sheet indices still cover the
+    # 16 originals + Config, and DATA3 is a hidden-ish lookup tab that users
+    # should not see as a printed deliverable.
+    assert len(golden_built.sheetnames) == 18
+    assert "Config" in golden_built.sheetnames
+    assert "DATA3" in golden_built.sheetnames
 
 
 def test_invariants_original_sheet_order_preserved(wip_src, golden_built):
     wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
-    assert [n for n in golden_built.sheetnames if n != "Config"] == wip_wb.sheetnames
+    added_by_golden = {"Config", "DATA3"}
+    originals = [n for n in golden_built.sheetnames if n not in added_by_golden]
+    assert originals == wip_wb.sheetnames
 
 
 def test_invariants_no_external_links(golden_built):
