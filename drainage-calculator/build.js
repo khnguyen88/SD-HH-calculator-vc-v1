@@ -26,6 +26,21 @@ out = out.replace(
   '<script>\n' + shapeReaderSrc.replace(/\$/g, '$$$$') + '\n</script>'
 );
 
+// Spec 8a: inline the calc engine so window.__calcEngine is available before
+// the app IIFE runs. Mirrors the xlsx-shape-reader block above, but asserts
+// the marker — a silent no-op here would ship a built file whose
+// <script src="lib/calc-engine.js"> 404s offline.
+const calcEngineSrc = fs.readFileSync(
+  path.join(__dirname, 'lib', 'calc-engine.js'), 'utf8'
+);
+const calcEngineRe =
+  /<!--\s*CALC_ENGINE_PLACEHOLDER\s*-->[\s\S]*?<script src="lib\/calc-engine\.js"><\/script>/;
+if (!calcEngineRe.test(out)) {
+  console.error('ERROR: CALC_ENGINE_PLACEHOLDER marker not found in dev file');
+  process.exit(1);
+}
+out = out.replace(calcEngineRe, () => '<script>\n' + calcEngineSrc + '\n</script>');
+
 // Spec 3: Embed the golden template bytes as base64 so buildSimpleWorkbook
 // and buildRobustWorkbook can load it as a styled base. ~335 KB increase.
 const goldenBytes = fs.readFileSync(
