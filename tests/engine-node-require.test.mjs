@@ -10,20 +10,11 @@
 // baseline. All this asserts is: it loads, it exports what the browser gets,
 // and loading it did not invent a global.
 
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-
-const results = [];
-function test(name, fn) {
-  try {
-    fn();
-    results.push([true, name]);
-  } catch (err) {
-    results.push([false, name + " -- " + err.message]);
-  }
-}
 
 test("engine loads under node without throwing", () => {
   const engine = require("../drainage-calculator/lib/calc-engine.js");
@@ -64,11 +55,3 @@ test("requiring the engine does not create a global named __calcEngine", () => {
     "engine must not attach a global under node",
   );
 });
-
-let failed = 0;
-for (const [ok, name] of results) {
-  console.log((ok ? "  ok   " : "  FAIL ") + name);
-  if (!ok) failed++;
-}
-console.log(`\n${results.length - failed} pass / ${failed} fail`);
-process.exit(failed ? 1 : 0);
