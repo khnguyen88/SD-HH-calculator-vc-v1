@@ -130,11 +130,48 @@ def test_config_citation_cells_populated(config_wb):
         ("C4", "MCDOT §4.3.1"),
         ("C4", "PG C I-2"),
         ("C5", "HTML calculator toggle"),
+        ("C5", "Spec 6"),
     ):
         v = ws[cell_addr].value
         assert isinstance(v, str) and must_contain in v, (
             f"Config!{cell_addr} should mention {must_contain!r}, got {v!r}"
         )
+
+
+def test_config_offers_no_legacy_hgl_method(config_wb):
+    """Spec 6 deleted the legacy both-end crown floor method from the app, but
+    the Config dropdown kept offering it — a value the calculator silently
+    ignores on import. The option list must now be HEC-22 only."""
+    ws = config_wb["Config"]
+
+    # Helper column G backs the hglMethod dropdown (E=row3 toggle, F=row4, G=row5).
+    assert ws["G3"].value == "HEC-22 EGL (d/s crown floor)"
+    assert ws["G4"].value is None, (
+        f"Config!G4 should be empty now that hglMethod has one option, "
+        f"got {ws['G4'].value!r}"
+    )
+
+    # The dropdown range must stop at G3. A stale =$G$3:$G$4 would let a user
+    # pick the blank cell, which imports as an empty hglMethod.
+    hgl_dvs = [
+        dv for dv in ws.data_validations.dataValidation
+        if dv.type == "list" and any(str(r).strip() == "B5" for r in dv.sqref.ranges)
+    ]
+    assert len(hgl_dvs) == 1, f"expected exactly one list DV on B5, got {len(hgl_dvs)}"
+    assert hgl_dvs[0].formula1 == "=$G$3:$G$3", (
+        f"hglMethod dropdown range should be =$G$3:$G$3, got {hgl_dvs[0].formula1!r}"
+    )
+
+    # The label must not survive in any machine-read cell: column A (labels),
+    # column B (the imported values) or E-G (the dropdown sources). Column C is
+    # human-facing prose and is expected to explain that the method was removed.
+    for row in ws.iter_rows():
+        for cell in row:
+            if cell.column == 3 or not isinstance(cell.value, str):
+                continue
+            assert "legacy both-end crown floor" not in cell.value, (
+                f"Config!{cell.coordinate} still mentions the legacy HGL method"
+            )
 
 
 def test_config_tab_color_set(config_wb):

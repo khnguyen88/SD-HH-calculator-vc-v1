@@ -67,9 +67,10 @@ CONFIG_ROWS = (
      'MCDOT §4.3.1: HGL ≤ Crown + 1 ft AND HGL ≤ Rim − 1 ft. '
      'PG C I-2 caps only at Rim − 12" (no explicit crown ceiling) - '
      'set to "rim-only" for PG-reviewed projects.'),
-    ("hglMethod",               "HEC-22 EGL (d/s crown floor)",       ("HEC-22 EGL (d/s crown floor)", "legacy both-end crown floor"),
-     "HTML calculator toggle landed 2026-11-09 (HEC-22 vs legacy both-end crown floor). "
-     "Label-only in Spec 2; Spec 3 wires xlsx HGL computation to this toggle."),
+    ("hglMethod",               "HEC-22 EGL (d/s crown floor)",       ("HEC-22 EGL (d/s crown floor)",),
+     "HTML calculator toggle landed 2026-11-09; Spec 6 (commit 898504d) removed the "
+     "legacy both-end crown floor method, so HEC-22 is now the only value. The cell and "
+     "its named range are retained because the Spec 3 import contract reads Config!B5."),
 )
 
 
@@ -120,11 +121,14 @@ def add_config_sheet(wb):
         for opt_idx, opt in enumerate(options, start=3):
             ws.cell(row=opt_idx, column=helper_col, value=opt)
 
-        # Data validation: list sourced from this toggle's helper column.
+        # Data validation: list sourced from this toggle's helper column. The
+        # range end follows len(options) — a fixed $3:$4 would pull a blank cell
+        # into single-option lists, which Excel then accepts as a valid choice.
         helper_letter = openpyxl.utils.get_column_letter(helper_col)
+        last_opt_row = 3 + len(options) - 1
         dv = DataValidation(
             type="list",
-            formula1=f"=${helper_letter}$3:${helper_letter}$4",
+            formula1=f"=${helper_letter}$3:${helper_letter}${last_opt_row}",
             allow_blank=False,
         )
         dv.error = f"Must be one of: {', '.join(options)}"
