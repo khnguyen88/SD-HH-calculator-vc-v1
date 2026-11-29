@@ -1,10 +1,10 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after Spec 7b was fully executed on
-`feature/spec7b-per-shape-partial-flow`. All eight Spec 7b tasks
-(1–8) are complete and the branch is **12 commits ahead of `main`**,
-unpushed, ready to merge. Spec 8b is already merged (main `8c867f3`) and
-deployed (gh-pages `cdd0f4a`, pushed).
+Last updated: 2026-11-29, after Spec 7b was fully executed, **merged,
+pushed, and deployed**. `main` is at `fc5342b` (push `8c867f3..fc5342b`);
+`gh-pages` is at `01874f0` (push `cdd0f4a..01874f0`). Three apps served
+from gh-pages, and rectangular pipes now compute in the live calculator
+for the first time. Both chains from the prior session are now closed.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -260,15 +260,21 @@ are open now — see the sub-list below.
       (`deffaee`, `656a305`, `27066ec`, `b4f90f7`, `8074c59`, plus the
       regenerated-output `ea77ce9`). Baseline preserved.
 
-### Remaining human items
+### Remaining human items — closed
 
-- [ ] **Merge Spec 7b to local main.** `git checkout main && git merge --no-ff feature/spec7b-per-shape-partial-flow`.
-- [ ] **Redeploy to gh-pages.** Follow `docs/deployment-runbook.md` →
-      "Redeploy All Three (combined)". Must build all three apps from
-      main, copy built files into `../gh-pages-deploy`, commit, push.
-      Rectangular pipes now compute in the live calculator for the first
-      time — worth a manual browser walk entering `rectangular` on a
-      drainage row and confirming `Qfull` and `Vfull` resolve.
+- [x] **Merge Spec 7b to local main (done, `fc5342b`).** Merged with
+      `git merge --no-ff feature/spec7b-per-shape-partial-flow`.
+- [x] **Redeploy to gh-pages (done, `01874f0`, pushed).** All three
+      built artifacts rebuilt from main and copied into
+      `../gh-pages-deploy`; offline rule verified (0 `<script src=`, 0
+      `PLACEHOLDER` on each).
+- [ ] **Optional: manual browser walk of the new rectangular path.**
+      Automated tests cover `pipeGeometry`, `calcPipeRow`, and the
+      template-side `partialFlowMethod` toggle — what they cannot check
+      is whether the calculator's input UI happily accepts a
+      `rectangular` row and renders its `Qfull`/`Vfull` columns
+      correctly. Double-click `drainage-calculator/storm-drain-design-calculator.html`
+      and try a 36x24 rectangular pipe. Console should stay clean.
 - [x] **Merge Spec 8a.** Done — `bff672e`, `--no-ff`, no squash.
 - [x] **Push and deploy.** Done. `main` → `origin/main` at `a23d515`;
       `gh-pages` → `d97a6b5`. Live at
