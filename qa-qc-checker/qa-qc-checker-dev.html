@@ -290,31 +290,39 @@ details.cat > summary .tally{
   .finding .meta .cite{ margin-left:0; }
 }
 
-/* ---------- Print ---------- */
+/* ---------- Print ----------
+   Print is a SEPARATE RENDER: the whole on-screen tree is hidden and
+   #print-host is unveiled with the output of buildPrintSheet(). The screen
+   view is filtered and collapsible, which would silently drop findings from
+   a signed record — layout sketches §4 and the plan Task 13 rationale. */
+#print-host { display: none; }
 @media print{
   body{ background:#fff; color:#000; overflow:visible; }
-  #toolbar, #chips{ display:none; }
-  #fileMeta{
-    background:#fff;
-    color:#000;
-    border-color:#000;
-    border-bottom:1px solid #000;
+  body > *:not(#print-host){ display:none !important; }
+  #print-host{ display:block; }
+  .print-sheet { color:#000; background:#fff; font-size:9pt;
+                 font-family:var(--font-ui); }
+  .print-sheet h1 { font-size:13pt; margin:0 0 6pt; }
+  .print-meta, .print-findings, .print-sig {
+    width:100%; border-collapse:collapse; margin-bottom:8pt;
   }
-  #findings{ max-width:none; padding:0 0 10mm 0; }
-  details.cat{ background:#fff; border-color:#000; break-inside:avoid-page; }
-  details.cat > summary{ background:#fff; color:#000; border-color:#000; }
-  details.cat > summary .tally{ color:#000; }
-  details.cat[open] > summary::before, details.cat > summary::before{
-    color:#000;
+  .print-meta th { text-align:left; width:14%; background:#eee; }
+  .print-meta td { width:36%; }
+  .print-meta th, .print-meta td,
+  .print-findings th, .print-findings td {
+    border:0.5pt solid #000; padding:2pt 3pt;
   }
-  .finding{ border-color:#bbb; }
-  .finding .ttl, .finding .tgt{ color:#000; }
-  .finding .detail, .finding .rid{ color:#333; }
-  .finding .meta{ color:#444; }
-  /* Severity swatches stay colored even in print (invariant 1). Browsers
-     that honor color-adjust will keep the chip readable; those that don't
-     still get the text label. */
-  .finding .sev{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  /* display:table-header-group repeats the <thead> on every printed page.
+     Without it a three-page finding list has unlabelled columns on pages
+     two and three — the single most common complaint about printed audit
+     sheets. */
+  .print-findings thead { display:table-header-group; }
+  .print-findings tr { page-break-inside:avoid; }
+  .print-detail { font-size:8pt; }
+  .print-cite { font-size:7.5pt; font-family:var(--font-mono); }
+  .print-counts { margin:0 0 6pt; font-family:var(--font-mono); }
+  .print-sig td { border:0; padding-top:18pt; }
+  @page { size: landscape; margin: 0.4in; }
 }
 </style>
 </head>
@@ -335,7 +343,7 @@ details.cat > summary .tally{
 <section id="fileMeta" hidden></section>
 <section id="chips" hidden></section>
 <main id="findings"></main>
-<section id="printView" hidden></section>
+<section id="print-host" aria-hidden="true"></section>
 
 <script>/* SHEETJS_BUNDLE */</script>
 <!-- CALC_ENGINE_PLACEHOLDER -->
@@ -373,13 +381,29 @@ details.cat > summary .tally{
   let lastRun = null;        // { model, findings, meta }
   let activeFilter = null;   // null = show all
 
-  /* ---- the whole pipeline, in one place ---------------------------- */
+  /* ---- the whole pipeline, in one place ----------------------------
+     Running check() establishes lastRun + meta so that render() and
+     buildPrintSheet() both have a consistent record to read. The file-
+     import path calls this AND then overrides meta.fileName / timestamp
+     from the real file; the test-harness path takes the defaults. */
   function check(model, overlay){
     const engineState = window.__qaqcAdapter.toEngineState(model);
     const recomputed  = window.__qaqcRecompute.recompute(
       model, engineState, window.__calcEngine);
     const findings    = window.__qaqcRules.run(model, recomputed, { overlay });
-    return { model, recomputed, findings };
+    lastRun = {
+      model, recomputed, findings,
+      meta: {
+        fileName: "(in-memory)",
+        shape: model._shape || "unknown",
+        contractVersion: (model.config && model.config.contractVersion) ?? "—",
+        overlay: overlay || "none",
+        catalogVersion: window.__qaqcRules.CATALOG_VERSION,
+        timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+      },
+    };
+    render();
+    return lastRun;
   }
 
   function escapeHtml(s){
@@ -395,16 +419,9 @@ details.cat > summary .tally{
       const model = file.name.toLowerCase().endsWith(".json")
         ? JSON.parse(await file.text())
         : readWorkbook(new Uint8Array(await file.arrayBuffer()));
-      lastRun = check(model, el("overlaySelect").value);
-      lastRun.meta = {
-        fileName: file.name,
-        shape: model._shape || "unknown",
-        contractVersion: (model.config && model.config.contractVersion)
-                         ?? "—",
-        overlay: el("overlaySelect").value,
-        catalogVersion: window.__qaqcRules.CATALOG_VERSION,
-        timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
-      };
+      check(model, el("overlaySelect").value);
+      // check() already filled meta; override the fields the real file knows.
+      lastRun.meta.fileName = file.name;
       render();
       el("btnPrint").disabled = false;
       el("btnExport").disabled = false;
@@ -430,10 +447,11 @@ details.cat > summary .tally{
 
   el("overlaySelect").addEventListener("change", () => {
     if(!lastRun) return;
+    const prevFileName = lastRun.meta.fileName;
     const overlay = el("overlaySelect").value;
-    const next = check(lastRun.model, overlay);
-    next.meta = Object.assign({}, lastRun.meta, { overlay });
-    lastRun = next;
+    check(lastRun.model, overlay);
+    // Preserve the imported file name across overlay toggles; check() reset it.
+    lastRun.meta.fileName = prevFileName;
     render();
   });
 
@@ -454,11 +472,11 @@ details.cat > summary .tally{
     el("chips").innerHTML = SEVERITIES.map(s =>
       '<button class="chip sev-' + s
         + (activeFilter === s ? " active" : "")
-        + '" data-sev="' + s + '">' + s.toUpperCase() + " "
+        + '" data-sev-filter="' + s + '">' + s.toUpperCase() + " "
         + counts[s] + "</button>").join("");
     el("chips").querySelectorAll(".chip").forEach(btn => {
       btn.addEventListener("click", () => {
-        const s = btn.dataset.sev;
+        const s = btn.dataset.sevFilter;
         activeFilter = (activeFilter === s) ? null : s;
         render();
       });
@@ -500,7 +518,97 @@ details.cat > summary .tally{
       + "</span></div></div>";
   }
 
-  window.__qaqcShell = { check, render,
+  /* ---- printable review sheet -------------------------------------
+     This is a SEPARATE RENDER, not the screen's tree with CSS tricks.
+     The screen view is filtered by severity chip and collapsed by
+     <details>; both are reviewer conveniences that would silently drop
+     findings from a signed audit record. buildPrintSheet() goes back
+     to lastRun.findings directly so nothing can leak in from the DOM
+     state at print time.
+
+     Rows are sorted by rule-ID (not severity) because the printed sheet
+     is consumed as "has GEO-007 been checked?" — rule-ID order lets the
+     reviewer scan the IDs. The on-screen view sorts by severity because
+     the screen reader's primary question is "how bad is it?" instead.
+     Layout sketches §4 is the authoritative spec. */
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  const SEV_LABEL = { fail: "FAIL", warn: "WARN", info: "INFO", pass: "PASS" };
+
+  function citeText(c){
+    if(!c) return "—";
+    const sec = (c.section && c.section !== "—") ? " " + c.section : "";
+    return (c.source || "—") + sec;
+  }
+
+  function buildPrintSheet(){
+    if(!lastRun) throw new Error("Nothing to print — run a check first.");
+    const run = lastRun;
+    const m = run.meta;
+
+    const counts = { fail: 0, warn: 0, info: 0, pass: 0 };
+    for(const f of run.findings) counts[f.severity]++;
+
+    // Rule-ID order, then target id, so a multi-target rule reads top-to-
+    // bottom predictably instead of alphabetizing targets at random.
+    const rows = [...run.findings].sort((a, b) => {
+      if(a.ruleId !== b.ruleId) return a.ruleId < b.ruleId ? -1 : 1;
+      const ta = (a.target && a.target.id) || "", tb = (b.target && b.target.id) || "";
+      return ta < tb ? -1 : ta > tb ? 1 : 0;
+    });
+
+    const head =
+      '<table class="print-meta">' +
+      '<tr><th>File</th><td>' + esc(m.fileName) + '</td>' +
+      '<th>Reviewed</th><td>' + esc(m.timestamp) + '</td></tr>' +
+      '<tr><th>Template shape</th><td>' + esc(m.shape) + '</td>' +
+      '<th>Contract version</th><td>' + esc(m.contractVersion) + '</td></tr>' +
+      '<tr><th>Checklist overlay</th><td>' + esc(m.overlay) + '</td>' +
+      '<th>Rule catalog</th><td>' + esc(m.catalogVersion) + '</td></tr>' +
+      '</table>' +
+      '<p class="print-counts">' +
+      counts.fail + ' fail &middot; ' + counts.warn + ' warn &middot; ' +
+      counts.info + ' not evaluated &middot; ' + counts.pass + ' pass</p>';
+
+    const body = rows.map((f) =>
+      '<tr data-print-row data-print-rule="' + esc(f.ruleId) + '">' +
+      '<td>' + esc(f.ruleId) + '</td>' +
+      '<td>' + SEV_LABEL[f.severity] + '</td>' +
+      '<td>' + esc(f.category) + '</td>' +
+      '<td>' + esc(f.target && f.target.id) + '</td>' +
+      '<td>' + esc(f.title) + '<br><span class="print-detail">' + esc(f.detail) + '</span></td>' +
+      '<td>' + esc(f.expected) + '</td>' +
+      '<td>' + esc(f.actual) + '</td>' +
+      '<td class="print-cite">' + esc(citeText(f.citation)) + '</td>' +
+      '</tr>'
+    ).join("");
+
+    const sig =
+      '<table class="print-sig"><tr>' +
+      '<td>Reviewed by _______________________________</td>' +
+      '<td>Date _________________</td>' +
+      '</tr></table>';
+
+    return '<section class="print-sheet"><h1>Storm Drain QA/QC Review</h1>' + head +
+      '<table class="print-findings"><thead><tr>' +
+      '<th>Rule</th><th>Result</th><th>Category</th><th>Target</th>' +
+      '<th>Finding</th><th>Expected</th><th>Actual</th><th>Citation</th>' +
+      '</tr></thead><tbody>' + body + '</tbody></table>' + sig + '</section>';
+  }
+
+  function printReport(){
+    const host = document.getElementById("print-host");
+    host.innerHTML = buildPrintSheet();
+    window.print();
+  }
+
+  el("btnPrint").addEventListener("click", printReport);
+
+  window.__qaqcShell = { check, render, buildPrintSheet,
                          getLastRun: () => lastRun };
 })();
 </script>
