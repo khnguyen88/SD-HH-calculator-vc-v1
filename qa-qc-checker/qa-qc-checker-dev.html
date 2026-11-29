@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storm Drain QA/QC Checker</title>
+<style>
+/* Dark engineering aesthetic. System fonts only, monospace for all numerics.
+   Layout per docs/superpowers/specs/2026-11-28-spec8b-qaqc-layout-sketches.md
+
+   Palette borrowed from the calculator so the three apps feel consistent:
+   --bg / --panel / --border / --fail / --warn / --pass / --accent are the
+   same hex values used by storm-drain-design-calculator-dev.html. INFO is
+   given its own distinct hue so a reviewer never confuses "INFO 14" with
+   "14 more things that passed" (plan Step 1 note). */
+:root{
+  --bg:#0B1220;
+  --panel:#121B2B;
+  --panel-alt:#16202F;
+  --panel-raise:#1B2740;
+  --border:#26374D;
+  --border-soft:#1E2C3F;
+  --text:#E7EEF6;
+  --muted:#8FA3BF;
+  --muted-2:#5D7291;
+  --accent:#38C6B4;
+  --accent-dim:#2A9D8F;
+  --accent-soft:rgba(56,198,180,0.12);
+  /* Severity — fixed across every breakpoint (layout invariant 1). */
+  --fail:#E5484D;
+  --fail-soft:rgba(229,72,77,0.14);
+  --warn:#E5B94D;
+  --warn-soft:rgba(229,185,77,0.14);
+  --info:#5CB0F4;
+  --info-soft:rgba(92,176,244,0.14);
+  --pass:#3DD68C;
+  --pass-soft:rgba(61,214,140,0.14);
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  --radius:6px;
+}
+
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-ui);
+  font-size:14px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  /* Layout invariant 6: never horizontally scroll at any breakpoint. */
+  overflow-x:hidden;
+}
+
+button, input, select{ font-family:inherit; font-size:inherit; color:inherit; }
+
+/* ---------- Toolbar ---------- */
+#toolbar{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:12px 20px;
+  background:var(--panel);
+  border-bottom:1px solid var(--border);
+}
+#toolbar h1{
+  font-size:14px;
+  margin:0;
+  letter-spacing:1.2px;
+  font-weight:700;
+  white-space:nowrap;
+  color:var(--text);
+}
+#toolbar input[type="file"]{
+  color:var(--muted);
+  font-size:12px;
+  max-width:260px;
+}
+#toolbar select, #toolbar button{
+  background:var(--panel-alt);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  color:var(--text);
+  padding:6px 11px;
+  font-size:12.5px;
+  cursor:pointer;
+}
+#toolbar select:hover, #toolbar button:not(:disabled):hover{
+  background:var(--panel-raise);
+  border-color:var(--muted-2);
+}
+#toolbar button:disabled{
+  opacity:0.4;
+  cursor:not-allowed;
+}
+/* Print and export sit on the right. The chip row is NOT in the toolbar —
+   it is its own section below, so the toolbar never has to compete with the
+   live summary for width. (Layout sketches §1.) */
+#toolbar .spacer{ flex:1 1 auto; }
+
+/* ---------- File meta line + chip row ---------- */
+#fileMeta{
+  padding:8px 20px;
+  background:var(--panel-alt);
+  border-bottom:1px solid var(--border-soft);
+  color:var(--muted);
+  font-size:12px;
+  font-family:var(--font-mono);
+  /* Reviewed file name and catalog version both live here, visible on every
+     surface (layout invariants 4 and 5). */
+}
+#chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  padding:10px 20px;
+  background:var(--bg);
+  border-bottom:1px solid var(--border-soft);
+}
+.chip{
+  background:transparent;
+  border:1px solid var(--border);
+  border-radius:999px;
+  color:var(--muted);
+  padding:4px 11px;
+  font-size:12px;
+  font-family:var(--font-mono);
+  letter-spacing:0.3px;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+}
+.chip::before{
+  content:"";
+  display:inline-block;
+  width:9px;
+  height:9px;
+  border-radius:2px;
+  background:var(--muted);
+}
+.chip:hover{ color:var(--text); border-color:var(--muted-2); }
+.chip.active{ background:var(--panel-raise); color:var(--text); border-color:var(--text); }
+.chip.sev-fail::before{ background:var(--fail); }
+.chip.sev-warn::before{ background:var(--warn); }
+.chip.sev-info::before{ background:var(--info); }
+.chip.sev-pass::before{ background:var(--pass); }
+.chip.sev-fail{ color:var(--fail); }
+.chip.sev-warn{ color:var(--warn); }
+.chip.sev-info{ color:var(--info); }
+.chip.sev-pass{ color:var(--pass); }
+
+/* ---------- Findings main area ---------- */
+#findings{
+  padding:16px 20px 40px 20px;
+  max-width:1100px;
+  margin:0 auto;
+}
+#findings > p{ color:var(--muted); }
+#findings p.err{ color:var(--fail); font-family:var(--font-mono); }
+
+/* Category disclosure */
+details.cat{
+  margin:10px 0 14px 0;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:var(--panel);
+  overflow:hidden;
+}
+details.cat > summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:10px 14px;
+  font-size:13px;
+  font-weight:700;
+  letter-spacing:0.6px;
+  color:var(--text);
+  cursor:pointer;
+  background:var(--panel-alt);
+  border-bottom:1px solid var(--border-soft);
+  list-style:none;
+}
+details.cat > summary::-webkit-details-marker{ display:none; }
+details.cat > summary::before{
+  content:"\25B8"; /* right triangle */
+  display:inline-block;
+  margin-right:8px;
+  color:var(--muted-2);
+  transition:transform 120ms;
+}
+details.cat[open] > summary::before{
+  transform:rotate(90deg);
+}
+details.cat > summary .tally{
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  font-weight:500;
+  color:var(--muted);
+  letter-spacing:0;
+}
+
+/* Finding row */
+.finding{
+  padding:10px 14px;
+  border-top:1px solid var(--border-soft);
+  /* Layout invariant 3: no action button on a finding row. The row is a
+     read-only record. */
+}
+.finding:first-of-type{ border-top:none; }
+.finding .sev{
+  display:inline-block;
+  font-family:var(--font-mono);
+  font-size:10.5px;
+  font-weight:700;
+  letter-spacing:0.6px;
+  padding:1px 7px;
+  border-radius:3px;
+  margin-right:8px;
+  vertical-align:1px;
+}
+.finding.sev-fail .sev{ background:var(--fail-soft); color:var(--fail); }
+.finding.sev-warn .sev{ background:var(--warn-soft); color:var(--warn); }
+.finding.sev-info .sev{ background:var(--info-soft); color:var(--info); }
+.finding.sev-pass .sev{ background:var(--pass-soft); color:var(--pass); }
+
+.finding .rid{
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  color:var(--muted);
+  margin-right:8px;
+}
+.finding .tgt{
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  color:var(--text);
+  margin-right:8px;
+  word-break:break-word;
+}
+.finding .ttl{
+  font-size:13px;
+  color:var(--text);
+}
+.finding .detail{
+  margin-top:4px;
+  color:var(--muted);
+  font-size:12.5px;
+  /* Long detail sentences wrap rather than overflow. Invariant 6. */
+  word-wrap:break-word;
+  overflow-wrap:break-word;
+}
+.finding .meta{
+  margin-top:4px;
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  color:var(--muted-2);
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 14px;
+  align-items:baseline;
+}
+.finding .meta .cite{
+  margin-left:auto;
+  color:var(--muted);
+}
+
+/* ---------- Tablet 768–1199 ---------- */
+@media (max-width: 1199px){
+  #findings{ max-width:none; }
+}
+
+/* ---------- Mobile < 768 ---------- */
+@media (max-width: 767px){
+  #toolbar{ padding:10px 12px; gap:8px; }
+  #toolbar h1{ font-size:13px; }
+  #fileMeta{ padding:8px 12px; }
+  #chips{ padding:8px 12px; gap:6px; }
+  #findings{ padding:12px 12px 32px 12px; }
+  details.cat > summary{ padding:9px 12px; font-size:12.5px; }
+  .finding{ padding:10px 12px; }
+  .finding .meta{
+    /* At narrow widths the citation drops to its own line rather than
+       stealing space from the `actual` value (sketches §2, §3). */
+    flex-direction:column;
+    gap:2px;
+  }
+  .finding .meta .cite{ margin-left:0; }
+}
+
+/* ---------- Print ---------- */
+@media print{
+  body{ background:#fff; color:#000; overflow:visible; }
+  #toolbar, #chips{ display:none; }
+  #fileMeta{
+    background:#fff;
+    color:#000;
+    border-color:#000;
+    border-bottom:1px solid #000;
+  }
+  #findings{ max-width:none; padding:0 0 10mm 0; }
+  details.cat{ background:#fff; border-color:#000; break-inside:avoid-page; }
+  details.cat > summary{ background:#fff; color:#000; border-color:#000; }
+  details.cat > summary .tally{ color:#000; }
+  details.cat[open] > summary::before, details.cat > summary::before{
+    color:#000;
+  }
+  .finding{ border-color:#bbb; }
+  .finding .ttl, .finding .tgt{ color:#000; }
+  .finding .detail, .finding .rid{ color:#333; }
+  .finding .meta{ color:#444; }
+  /* Severity swatches stay colored even in print (invariant 1). Browsers
+     that honor color-adjust will keep the chip readable; those that don't
+     still get the text label. */
+  .finding .sev{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+}
+</style>
+</head>
+<body>
+
+<header id="toolbar">
+  <h1>QA/QC CHECKER</h1>
+  <input type="file" id="fileInput" accept=".xlsx,.json">
+  <select id="overlaySelect">
+    <option value="none">Overlay: none</option>
+    <option value="pgco">Overlay: PG County</option>
+  </select>
+  <span class="spacer"></span>
+  <button id="btnPrint" disabled>Print sheet</button>
+  <button id="btnExport" disabled>Export xlsx report</button>
+</header>
+
+<section id="fileMeta" hidden></section>
+<section id="chips" hidden></section>
+<main id="findings"></main>
+<section id="printView" hidden></section>
+
+<script>/* SHEETJS_BUNDLE */</script>
+<!-- CALC_ENGINE_PLACEHOLDER -->
+<script src="../drainage-calculator/lib/calc-engine.js"></script>
+<!-- XLSX_SHAPE_READER_PLACEHOLDER -->
+<script src="../drainage-calculator/lib/xlsx-shape-reader.js"></script>
+<!-- QAQC_ADAPTER_PLACEHOLDER -->
+<script src="lib/qaqc-adapter.js"></script>
+<!-- QAQC_RECOMPUTE_PLACEHOLDER -->
+<script src="lib/qaqc-recompute.js"></script>
+<!-- QAQC_RULES_PLACEHOLDER -->
+<script src="lib/qaqc-rules.js"></script>
+
+<script>
+(function(){
+  "use strict";
+
+  for(const g of ["__calcEngine","__xlsxShapeReader","__qaqcAdapter",
+                  "__qaqcRecompute","__qaqcRules"]){
+    if(!window[g]){
+      throw new Error(g + " not loaded — did you open the BUILT file?");
+    }
+  }
+
+  const el = (id) => document.getElementById(id);
+  const SEVERITIES = ["fail","warn","info","pass"];
+  const CATEGORIES = [
+    ["geometry",  "GEOMETRY & PHYSICS"],
+    ["hydraulic", "HYDRAULIC CRITERIA"],
+    ["recompute", "RECOMPUTE"],
+    ["checklist", "COMPLETENESS"],
+    ["integrity", "INTEGRITY"],
+  ];
+
+  let lastRun = null;        // { model, findings, meta }
+  let activeFilter = null;   // null = show all
+
+  /* ---- the whole pipeline, in one place ---------------------------- */
+  function check(model, overlay){
+    const engineState = window.__qaqcAdapter.toEngineState(model);
+    const recomputed  = window.__qaqcRecompute.recompute(
+      model, engineState, window.__calcEngine);
+    const findings    = window.__qaqcRules.run(model, recomputed, { overlay });
+    return { model, recomputed, findings };
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+  }
+
+  /* ---- import ------------------------------------------------------ */
+  el("fileInput").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if(!file) return;
+    try {
+      const model = file.name.toLowerCase().endsWith(".json")
+        ? JSON.parse(await file.text())
+        : readWorkbook(new Uint8Array(await file.arrayBuffer()));
+      lastRun = check(model, el("overlaySelect").value);
+      lastRun.meta = {
+        fileName: file.name,
+        shape: model._shape || "unknown",
+        contractVersion: (model.config && model.config.contractVersion)
+                         ?? "—",
+        overlay: el("overlaySelect").value,
+        catalogVersion: window.__qaqcRules.CATALOG_VERSION,
+        timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+      };
+      render();
+      el("btnPrint").disabled = false;
+      el("btnExport").disabled = false;
+    } catch (err) {
+      el("findings").innerHTML =
+        '<p class="err">Could not read this file: '
+        + escapeHtml(err.message) + "</p>";
+      el("btnPrint").disabled = true;
+      el("btnExport").disabled = true;
+    }
+  });
+
+  function readWorkbook(bytes){
+    const wb = XLSX.read(bytes, { type: "array" });
+    const R = window.__xlsxShapeReader;
+    const shape = R.detectShape(wb);
+    if(shape === "robust") return R.readRobustWorkbook(wb);
+    if(shape === "simple") return R.readSimpleWorkbook(wb);
+    if(shape === "legacy-native") return R.readLegacyNativeWorkbook(wb);
+    throw new Error("Unrecognized workbook shape. Expected a storm drain "
+      + "template (golden, legacy WIP, or calculator-native export).");
+  }
+
+  el("overlaySelect").addEventListener("change", () => {
+    if(!lastRun) return;
+    const overlay = el("overlaySelect").value;
+    const next = check(lastRun.model, overlay);
+    next.meta = Object.assign({}, lastRun.meta, { overlay });
+    lastRun = next;
+    render();
+  });
+
+  /* ---- render ------------------------------------------------------ */
+  function render(){
+    const { findings, meta } = lastRun;
+
+    el("fileMeta").hidden = false;
+    el("fileMeta").textContent = meta.fileName + " · " + meta.shape
+      + " shape · contract v" + meta.contractVersion
+      + " · catalog v" + meta.catalogVersion;
+
+    const counts = {};
+    for(const s of SEVERITIES){
+      counts[s] = findings.filter(f => f.severity === s).length;
+    }
+    el("chips").hidden = false;
+    el("chips").innerHTML = SEVERITIES.map(s =>
+      '<button class="chip sev-' + s
+        + (activeFilter === s ? " active" : "")
+        + '" data-sev="' + s + '">' + s.toUpperCase() + " "
+        + counts[s] + "</button>").join("");
+    el("chips").querySelectorAll(".chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const s = btn.dataset.sev;
+        activeFilter = (activeFilter === s) ? null : s;
+        render();
+      });
+    });
+
+    const shown = activeFilter
+      ? findings.filter(f => f.severity === activeFilter) : findings;
+
+    el("findings").innerHTML = CATEGORIES.map(([key, label]) => {
+      const rows = shown.filter(f => f.category === key);
+      if(!rows.length) return "";
+      const nFail = rows.filter(f => f.severity === "fail").length;
+      const nWarn = rows.filter(f => f.severity === "warn").length;
+      const tally = [nFail ? nFail + " fail" : null,
+                     nWarn ? nWarn + " warn" : null]
+                    .filter(Boolean).join(" · ") || rows.length + " checked";
+      // Sections with failures start expanded so the worst news needs no
+      // click; everything else collapses.
+      return '<details class="cat"' + (nFail ? " open" : "")
+        + '><summary>' + label + '<span class="tally">' + tally
+        + "</span></summary>"
+        + rows.map(renderFinding).join("") + "</details>";
+    }).join("") || "<p>No findings for this filter.</p>";
+  }
+
+  function renderFinding(f){
+    return '<div class="finding sev-' + f.severity + '" data-rule="'
+      + escapeHtml(f.ruleId) + '">'
+      + '<span class="sev">' + f.severity.toUpperCase() + "</span> "
+      + '<span class="rid">' + escapeHtml(f.ruleId) + "</span> "
+      + '<span class="tgt">' + escapeHtml(f.target.id) + "</span> "
+      + '<span class="ttl">' + escapeHtml(f.title) + "</span>"
+      + '<div class="detail">' + escapeHtml(f.detail) + "</div>"
+      + '<div class="meta">exp: ' + escapeHtml(f.expected)
+      + "   act: " + escapeHtml(f.actual)
+      + '   <span class="cite">' + escapeHtml(f.citation.source)
+      + (f.citation.section && f.citation.section !== "—"
+          ? " " + escapeHtml(f.citation.section) : "")
+      + "</span></div></div>";
+  }
+
+  window.__qaqcShell = { check, render,
+                         getLastRun: () => lastRun };
+})();
+</script>
+</body>
+</html>
