@@ -2593,6 +2593,10 @@ const state = {
   hydraulics: { hglMethod: "hec22", junctionAngleRule: "smaller-loss", hglCrownCeilingRule: "crown-plus-1ft" },
 };
 
+// The engine reads one module-scoped state object. Point it at ours before
+// anything calls into it — several module-level statements run before init().
+window.__calcEngine.setState(state);
+
 function defaultOutletFields(){
   return { startElev:"", endElev:"", coarseIncrement:0.5, fineIncrement:0.05, fineBand:0.3, twMode:"none", twFixed:"", twStructureId:"", precisionMode:"uniform" };
 }
