@@ -844,6 +844,13 @@ that the failure is *only* about empty data:
 - **Bad:** `ReferenceError: <name> is not defined`. That means a moved function references
   something still left behind in the HTML — Spec 8a's risk 1. Note the name, move that declaration
   into the engine as well (or, if it is genuinely UI code, pass it in as a parameter), and re-run.
+- **Known exception, added 2026-11-28 during execution:** `ReferenceError: lookupIntensity is not
+  defined` is *expected* here and is not a defect. This task moves `calcDrainageRow`, which calls
+  `lookupIntensity` via `intensityFor`, but `lookupIntensity` is assigned to Task 5. The error
+  surfaces during `init` (`renderDrainage` → `calcDrainageRow`) and dominates the output, so the
+  "only empty state should fail" criterion above cannot hold as written. The tasks are still
+  correctly ordered — 4 red, 5 red, 6 green — but do not spend time hunting this one. Treat any
+  *other* name in a `ReferenceError` as a real finding.
 - **Bad:** `Identifier '<name>' has already been declared`. A cut that did not happen.
 
 - [ ] **Step 5: Commit the intermediate state**
