@@ -259,8 +259,18 @@ node drainage-calculator/build.js
 cd tests && node --test engine-characterization.mjs 2>&1 | tail -20
 ```
 
-Expected: FAIL on `pipes match the recorded baseline` (and very likely `structures` too, since
-velocity feeds the velocity head and the HGL walk).
+Expected: FAIL on `pipes match the recorded baseline` — and **only** that bucket.
+
+Corrected 2026-11-28 during execution: this step originally predicted `structures` would fail too,
+"since velocity feeds the velocity head and the HGL walk." It does not. `Vout` is a continuity
+velocity (`totalFlow/areaSf`, dev line ~2064), not Manning's full-flow `V`, and `Sf` comes from the
+separate `frictionSlope` (dev line ~1666) which carries its own `1.486`. So `manningFullFlow` is
+not on the HGL path at all.
+
+That makes a second sabotage necessary to prove the HGL/EGL path — the actual #76/#96 replacement —
+is guarded. Change `frictionSlope`'s `1.486` to `1.487` and expect `structures match the recorded
+baseline` to FAIL. A third edit to a TR-55 shallow-flow `cp` fails `drainage`. All three were run
+and confirmed; do not trust the guard on the Manning edit alone.
 
 - [ ] **Step 5: Revert the sabotage and confirm green again**
 
