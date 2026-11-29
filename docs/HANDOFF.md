@@ -1,11 +1,10 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after Spec 8b was **merged, pushed, and
-deployed**, and Spec 7b Tasks 1 + 8 landed on
-`feature/spec7b-per-shape-partial-flow`. The live site now serves three
-apps. `main` is at `8c867f3` (pushed to `origin/main`); `gh-pages` is at
-`cdd0f4a` (pushed to `origin/gh-pages`). The 7b feature branch is 2 commits
-ahead of `main` and unpushed.
+Last updated: 2026-11-29, after Spec 7b was fully executed on
+`feature/spec7b-per-shape-partial-flow`. All eight Spec 7b tasks
+(1–8) are complete and the branch is **12 commits ahead of `main`**,
+unpushed, ready to merge. Spec 8b is already merged (main `8c867f3`) and
+deployed (gh-pages `cdd0f4a`, pushed).
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -24,14 +23,23 @@ Rebuilt artifact pushed to `origin/gh-pages` at `cdd0f4a`. Live at
 https://khnguyen88.github.io/SD-HH-calculator-vc-v1/qa-qc-checker.html
 (a hard refresh may be needed; GitHub Pages caches aggressively).
 
-**Spec 7b (per-shape partial flow)** — Tasks 1 + 8 complete on branch
-`feature/spec7b-per-shape-partial-flow`, 2 commits ahead of `main`,
+**Spec 7b (per-shape partial flow)** — all 8 tasks complete on branch
+`feature/spec7b-per-shape-partial-flow`, 12 commits ahead of `main`,
 unpushed:
 
 | Task | Commit | What landed |
 |---|---|---|
-| 1 | `9ea88b3` | `docs/template-analysis/partial_flow_tables.py` — closed-form hydraulics for elliptical and rectangular partial flow, plus two generated CSVs and 6 pytest cases. Elliptical area is exact closed-form; perimeter via theta-parameterized Simpson quadrature. Ramanujan cross-check tight to 1.8e-11, seven orders of magnitude inside the plan's 1e-4 tolerance. |
-| 8 | `04f32e7` | `docs/template-analysis/partialflow_comparison.py` + report — quantifies the equivalent-D error that forced the per-shape-lookup decision. Mean 24.7% elliptical depth error, worst 28.6%; rectangular area errors -24.6% (36x24), -23.1% (48x36), -22.4% (60x48) — exactly matching the plan's predictions from corrections 4 and 5. 6 new pytest cases. |
+| 1 | `9ea88b3` | `partial_flow_tables.py` — closed-form hydraulics for elliptical and rectangular. Elliptical area is exact closed-form; perimeter via theta-parameterized Simpson quadrature. Ramanujan cross-check tight to 1.8e-11. 6 pytest cases. |
+| 8 | `04f32e7` | `partialflow_comparison.py` + report. Quantifies the equivalent-D error: mean 24.7% elliptical depth error (worst 28.6%); rectangular area errors -24.6% / -23.1% / -22.4% for 36x24 / 48x36 / 60x48. 6 pytest cases. |
+| Slice A plan | `2093d4a` | Executable plan for Tasks 2 and 3. |
+| 2 | `deffaee` | `add_data3_sheet(wb)` in `build_golden.py`. DATA3 sheet has elliptical block at A:D (rows 2-1601, 16 ASCE sizes × 100 rows) and rectangular block at F:I (rows 2-401, 4 aspects × 100 rows); E is a separator. 9 pytest cases pin the layout. |
+| 3 | `656a305` | `partialFlowMethod` toggle at `Config!B6` with options `("per-shape-lookup", "equivalent-d")` and default `per-shape-lookup`. Helper column H hidden. 5 pytest cases guard the toggle. |
+| Slice B plan | `a69c30c` | Executable plan for Tasks 4 and 5. |
+| 4 | `27066ec` | SDC `BC` (Y/D ratio) and `BE` (A/D² ratio) branch on `partialFlowMethod`. New helper column `BL` computes DATA3 block-start row via `MATCH("<O>x<P>", DATA3!$A$2:$A$1601, 0)+1` for elliptical and `MATCH(ROUND(O/P,0), DATA3!$F$2:$F$401, 0)+1` for rectangular; the per-shape branch uses `INDIRECT + INDEX/MATCH` to interpolate within the 100-row block. equivalent-d + rectangular surfaces as `""` (spec correction 5 invalid combination). test_cleanup_data2 updated to assert DATA2 VLOOKUP preservation as substring. 7 pytest cases. |
+| 5 | `b4f90f7` | `Config!J3:O20` method-comparison block. 10 elliptical + 4 rectangular rows; L/M columns are Python-computed depth constants; N is `=L-M`; M is blank for rectangular (invalid combination). Self-contained on Config — no cross-sheet deps. 5 pytest cases. |
+| Slice C plan | `d1626db` | Executable plan for Tasks 6 and 7. |
+| 6 + 7 | `8074c59` | `pipeGeometry` gains a rectangular branch (`area = W*H/144`, `R = A/P` with `P = 2(W+H)/12 ft`, `equivDiamIn = 2WH/(W+H)` for display). All three shapes now expose `hydraulicRadiusFt`. `manningFullFlow` accepts an optional 5th parameter `R` (backward-compatible). `calcPipeRow` multiplies `Qfull` by `row.barrelCount` with default 1. Characterization baseline unchanged (`68fc63b`). 9 new tests in `tests/engine-rect-geometry.test.mjs`. |
+| | `ea77ce9` | Regenerated `template_golden.xlsx` + `qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx` to pick up Slices A-C. |
 
 **Spec 8b implementation history** (preserved on `main` as merged commits
 of `feature/spec8b-qaqc-checker` — all 21 pre-merge commits plus the
@@ -64,12 +72,15 @@ emits `38 [['geometry',12],['hydraulic',11],['recompute',6],['checklist',6],['in
 Overlay rules are additive (`OVERLAYS.pgco`), separate from the 38.
 
 Test state — all four suites green on `feature/spec7b-per-shape-partial-flow`:
-- `cd tests && npm test` → **111 pass / 0 fail**.
-- `cd visualizer/visualizer-tests && npm test` → **133 pass / 0 fail**.
-- `cd qa-qc-checker/qaqc-tests && npm test` → **104 pass / 0 fail**
-  (100 at merge + 4 added by the GEO-007 relaxation).
-- `cd docs/template-analysis && python -m pytest` → **100 passed / 5 skipped**
-  (88 pre-session baseline + 6 Task-1 + 6 Task-8 new cases).
+- `cd tests && npm test` → **120 pass / 0 fail** (111 pre-7b + 9 new `engine-rect-geometry.test.mjs` for Tasks 6-7).
+- `cd visualizer/visualizer-tests && npm test` → **133 pass / 0 fail** (unchanged).
+- `cd qa-qc-checker/qaqc-tests && npm test` → **104 pass / 0 fail** (unchanged).
+- `cd docs/template-analysis && python -m pytest` → **126 passed / 5 skipped**
+  (88 pre-session baseline + 6 Task 1 + 6 Task 8 + 9 Task 2 + 5 Task 3 + 7 Task 4 + 5 Task 5 new).
+
+Grand total new tests this Spec 7b arc: **48 new assertions pinning the
+per-shape partial-flow design**. Characterization baseline at `68fc63b`,
+untouched.
 
 Characterization baseline at `tests/baseline/engine-baseline.json` untouched
 (`git log -1 --oneline -- tests/baseline/engine-baseline.json` still shows
@@ -239,20 +250,25 @@ are open now — see the sub-list below.
       three built artifacts copied into `../gh-pages-deploy`; README
       updated to list all three apps.
 
-### Remaining Spec 7b action items (pre-Task 1 blocker is now gone)
+### Remaining Spec 7b action items — all closed
 
-- [ ] **Task 8 is in; Tasks 2–7 need their executable-level detail
-      written before anyone implements them.** Those five are *briefs* in
-      the 7b plan (lines ~419–504), not step-level plans. Use
-      `superpowers:writing-plans` on the three slices the plan lists:
-      Tasks 2+3 (DATA3 sheet + Config toggle), Tasks 4+5 (xlsx VLOOKUP
-      formulas + the per-barrel split), Tasks 6+7 (engine rectangular
-      branch + calculator UI wiring). Each slice has its own three-to-six
-      load-bearing design questions that must be settled against live
-      code — the plan names them.
-- [ ] **Then execute Tasks 2–7, and merge Spec 7b.** Same pattern as 8b:
-      feature branch → subagent-driven tasks → `--no-ff` onto local main
-      → deploy. Task 1's artifacts are the input every other task reads.
+- [x] **Write executable detail for Tasks 2–7.** Three plan files
+      landed on branch: `2093d4a` (Slice A, DATA3 + Config toggle),
+      `a69c30c` (Slice B, SDC formula branch + comparison block),
+      `d1626db` (Slice C, rectangular `pipeGeometry` + per-barrel).
+- [x] **Execute Tasks 2–7.** All six landed across seven commits
+      (`deffaee`, `656a305`, `27066ec`, `b4f90f7`, `8074c59`, plus the
+      regenerated-output `ea77ce9`). Baseline preserved.
+
+### Remaining human items
+
+- [ ] **Merge Spec 7b to local main.** `git checkout main && git merge --no-ff feature/spec7b-per-shape-partial-flow`.
+- [ ] **Redeploy to gh-pages.** Follow `docs/deployment-runbook.md` →
+      "Redeploy All Three (combined)". Must build all three apps from
+      main, copy built files into `../gh-pages-deploy`, commit, push.
+      Rectangular pipes now compute in the live calculator for the first
+      time — worth a manual browser walk entering `rectangular` on a
+      drainage row and confirming `Qfull` and `Vfull` resolve.
 - [x] **Merge Spec 8a.** Done — `bff672e`, `--no-ff`, no squash.
 - [x] **Push and deploy.** Done. `main` → `origin/main` at `a23d515`;
       `gh-pages` → `d97a6b5`. Live at
