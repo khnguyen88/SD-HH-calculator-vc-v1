@@ -1,6 +1,6 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-28, after Spec 8a merged, pushed and deployed.
+Last updated: 2026-11-29, after the Spec 7b default-method decision was settled.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -73,39 +73,39 @@ These need a human. Nothing below is blocked on anything else.
       `gh-pages` → `d97a6b5`. Live at
       https://khnguyen88.github.io/SD-HH-calculator-vc-v1/ — a hard refresh
       may be needed, GitHub Pages caches aggressively.
-- [ ] **Review the Spec 7b plan's two scope decisions.**
-      `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md` now
-      exists. It takes the fallback the 7b spec itself recommends in its closing
+- [ ] **Confirm one Spec 7b scope decision: computed rather than chart-read
+      numbers.** `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md`
+      takes the fallback the 7b spec itself recommends in its closing
       "Open question": **generate the partial-flow tables from closed-form
       hydraulics instead of digitizing HDS-5 charts.** That is not a
       preference — the charts are not in this repo (see §6), so the spec's
       Phase A Tasks 1–2 as written cannot be executed. Every downstream
       deliverable is preserved; only the provenance of the numbers changes.
-      Confirm you are happy with computed rather than chart-read values before
-      anyone starts Task 1.
+      Confirm you are happy with that before anyone starts Task 1.
 
-      The second decision is the **default partial-flow method**, and the spec's
-      own test for it was wrong. The spec says to average the delta between
-      equivalent-D and per-shape and keep equivalent-D if that average is
-      ≤ 2%. Measured closed-form over all 16 `TABLE46` elliptical sizes at
-      Q = 50% and 75% of full capacity:
+      The plan's other decision — the **default partial-flow method** — is
+      **settled, and the plan says so in corrections 4 and 5. Do not
+      re-derive it.** `per-shape-lookup` is the default for every shape;
+      `equivalent-d` is retained only to reproduce a prior submittal, and is
+      rejected outright for rectangular. The short version of why, since it is
+      the single most surprising thing in this subsystem: `STORM DRAIN COMPS`
+      column `BK` encodes **two different equivalence criteria** and
+      cross-wires them against the columns that consume them.
+      Elliptical `SQRT(span*rise)` is *area*-equivalent, so it reproduces
+      capacity to ~1% but reports flow depth **+22% to +31% high** (a 23×14
+      resolves to `D_eq` = 18″; at half capacity true depth is 7.00″ against
+      the equivalent-D path's 9.00″). Rectangular `2BH/(B+H)` is
+      *hydraulic-radius*-equivalent, correct in the full-flow column but it
+      **understates partial-flow area by 22–25%** (36×24: −24.6%, 48×36:
+      −23.1%, 60×48: −22.4%). So the elliptical error is an approximation used
+      outside its domain; the rectangular one is a genuine defect.
+      The spec's own 2%-average gate is unusable — averaging area against
+      depth passes while depth is wrong by a quarter.
 
-      | Quantity | mean abs. delta | worst |
-      |---|---|---|
-      | Flow area / velocity | 1.2–1.4% | 4.0% |
-      | **Reported depth (y, d/D)** | **+22% to +31%** | **+30.7%** |
-
-      Averaging the two together passes the 2% gate while depth is wrong by a
-      quarter. The cause is structural: the equivalent diameter exceeds the
-      pipe's actual rise, so depth has nowhere correct to land — a 23×14
-      elliptical resolves to `D_eq` = 18″, and at half capacity the true depth
-      is 7.00″ against the equivalent-D path's 9.00″. So **per-shape is
-      required for anything depth-dependent** (reported `y`, `d/D`, freeboard,
-      and the HGL walk that consumes depth); equivalent-D stays available as a
-      toggle because it is fine for capacity and velocity. Rectangular is worse
-      again and differently: its area grows linearly with depth where a
-      circle's does not, so no single tolerance describes it. This is written
-      into the plan as spec correction 4 — do not re-derive the gate.
+      Background reading if any of this is unfamiliar:
+      `docs/understanding-data2-and-data3.md` explains the DATA2 inverse
+      lookup from first principles, traces one pipe through the live formula
+      chain by hand, and says what DATA3 changes.
 - [ ] **Optional: finish the Impeccable plugin install.** The marketplace was
       added (`/plugin marketplace add pbakaus/impeccable` succeeded) but the
       plugin itself is not installed: `/plugin` → Discover → Impeccable.
@@ -153,10 +153,15 @@ approximation to 1e-11, the 24x24 circle degenerate case reproduces textbook
 form exactly. **Start there.** Tasks 2–8 are listed with their files and
 decision criteria but still need step-level detail written before execution.
 
-The plan opens with three corrections to the spec. Read them — two are
-load-bearing: the source charts are absent from the repo, and the spec's Config
-row/column numbers (`B8`, helper columns, the `E8:J20` comparison block) are
-all wrong and would collide with existing hidden helper columns.
+The plan opens with **five corrections to the spec. Read all five** — four are
+load-bearing: the source charts are absent from the repo (correction 1); the
+spec's Config row/column numbers (`B8`, helper columns, the `E8:J20`
+comparison block) are all wrong and would collide with existing hidden helper
+columns (correction 3); and corrections 4 and 5 settle the default method and
+impose three concrete requirements — Task 3 defaults to `per-shape-lookup`,
+Task 4 must reject `equivalent-d` + `rectangular` as an invalid combination,
+and Task 6 must compute `R = A/P` from true geometry instead of reusing
+`manningFullFlow`, whose `R = (equivDiamIn/12)/4` is a circle-only identity.
 
 **Spec 7c — partial-flow display.** Spec at
 `docs/superpowers/specs/2026-11-28-spec7c-partial-flow-display-design.md`,
@@ -324,14 +329,16 @@ Violating any of these produces a broken deliverable, not a style complaint.
   `MDOTSHADrainageManual.pdf` has no partial-flow tables either. Any task that
   says "digitize the chart from the repo PDF" cannot be executed as written —
   compute the values closed-form instead.
-- **`CONFIG_ROWS` in `build_golden.py` still offers `hglMethod = "legacy
-  both-end crown floor"`**, but Spec 6 (`898504d`) deleted that method from the
-  calculator — `legacy-both-crown` appears nowhere in the app and
-  `buildVisualizerPayload` hardcodes `hglMethod: "hec22"`. So the golden
-  template presents a toggle value the app silently ignores. Not yet fixed
-  because it is outside every current spec's scope and changing it breaks the
-  Config pytest assertions and the Spec 3 import contract. Candidate for its
-  own small spec.
+- **`build_golden.py` is a second surface that encodes app design decisions.**
+  Spec 6 (`898504d`) deleted the legacy both-end-crown-floor HGL method from
+  the calculator, but `CONFIG_ROWS` in `build_golden.py` kept offering it as a
+  dropdown option for 19 commits, so the template presented a value the app
+  silently ignored on import. Fixed in `a23d515`, guarded by
+  `test_config_offers_no_legacy_hgl_method`. **Generalize the lesson: when you
+  drop a method, an option or a shape from the app, check the template
+  generator too.** Related: that generator derives each dropdown's source
+  range from `len(options)`, so a single-option list does not pull a trailing
+  blank cell into the validation range.
 - **Known pre-existing breakage, left alone on purpose:**
   `visualizer/visualizer-tests/fixtures/generate-fixture.js` calls
   `buildWorkbook`, which no longer exists (removed in `0be534a`, replaced by
