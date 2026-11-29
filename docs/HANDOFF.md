@@ -1,7 +1,9 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after Task 8 and the 8b prerequisite were detailed
-and all four merged worktrees + their branches were cleaned up.
+Last updated: 2026-11-29, after Spec 8b Tasks 0-8 landed on
+`feature/spec8b-qaqc-checker` — all 38 QA/QC rules, the adapter, the recompute
+driver, and the citation table are in. Branch is 10 commits ahead of `main`
+and unpushed; main is unchanged at `a23d515`.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -11,10 +13,93 @@ If you are an agent picking this up: read this file, then `CLAUDE.md`, then
 
 ## 1. Where things stand
 
-Spec 8a (calculation-engine extraction) is **done, merged, pushed and live**.
-It came onto `main` as merge commit `bff672e` (`--no-ff`, no squash), and
-`main` is now at `a23d515` and matches `origin/main`. The live site was
-redeployed from it (`gh-pages` `d97a6b5`).
+**Spec 8a (calc-engine extraction)** is done, merged, pushed and live. It came
+onto `main` as merge commit `bff672e` (`--no-ff`, no squash). `main` is at
+`a23d515` and matches `origin/main`. Live site redeployed (`gh-pages`
+`d97a6b5`).
+
+**Spec 8b (QA/QC Checker) — pure-logic layer complete.** On branch
+`feature/spec8b-qaqc-checker`, 10 commits ahead of main, latest `3f02ba9`:
+
+| Task | Commit | What landed |
+|---|---|---|
+| 0 (prereq) | `b8b30ab` + `7e461c8` | Engine dual-export — `calc-engine.js` now loads via `require()` under Node, browser path byte-identical. Guarded by a 4-test node-require boundary file wired into `npm test`. |
+| 1 | `5d2bb01` | `docs/template-analysis/qaqc-rule-citations.md` — citation row per rule, with page-level sourcing. |
+| 2 | `b07a7be` | `qa-qc-checker/lib/qaqc-rules.js` + `qa-qc-checker/qaqc-tests/` scaffold + `GEO-001`. |
+| 3 | `d9e8e0b` | `GEO-002..GEO-012` — 11 geometry/topology rules. |
+| 4 | `b3fff7d` | `qa-qc-checker/lib/qaqc-adapter.js` — canonical-model → engine-state translator. |
+| 5 | `36b53f8` | `qa-qc-checker/lib/qaqc-recompute.js` — drives `__calcEngine` over a model, returns the `recomputed` bundle. |
+| 6 | `62423c0` | `HYD-001..HYD-011` — 11 hydraulic criteria rules. |
+| 7 | `f73c812` | `RCP-001..RCP-006` — 6 stored-vs-recomputed divergence rules. |
+| 8 | `3f02ba9` | `CHK-001..CHK-006` + `INT-001..INT-003` — 9 checklist/integrity rules. |
+
+All 38 rules present. Verified: `node -e "const r = require('./qa-qc-checker/lib/qaqc-rules.js'); console.log(r.rules.length, Object.entries(r.rules.reduce((a,x)=>(a[x.category]=(a[x.category]||0)+1,a),{})))"` emits `38 [['geometry',12],['hydraulic',11],['recompute',6],['checklist',6],['integrity',3]]`.
+
+Test state — all three suites green:
+- `cd tests && npm test` → **111 pass / 0 fail** (107 pre-existing + 4 new Task-0 node-require tests).
+- `cd visualizer/visualizer-tests && npm test` → **133 pass / 0 fail** (unchanged).
+- `cd qa-qc-checker/qaqc-tests && npm test` → **72 pass / 0 fail** (new suite).
+- `cd docs/template-analysis && python -m pytest` → unchanged; was not re-run in this session.
+
+Characterization baseline at `tests/baseline/engine-baseline.json` untouched
+(`git log -1 --oneline -- tests/baseline/engine-baseline.json` still shows
+`68fc63b`).
+
+### Plan-vs-reality corrections recorded during 8b Tasks 0-8
+
+Each is a drift the subagent surfaced and resolved rather than papering over.
+If you read the plan next, treat these as authoritative over the plan text.
+
+- **Task 0, `tests/engine-node-require.test.mjs`.** Plan prescribed a custom
+  self-runner; `tests/package.json`'s aggregate is one `node --test` invocation
+  across files. The test file uses `node:test` imports instead, and the plan's
+  predicted "import-time crash" was recorded per-test (all four fail with
+  `window is not defined`) — same signal, different mechanics.
+- **Nested test-dir .gitignore.** Root `.gitignore` uses `/node_modules/`
+  (anchored). Each nested suite carries its own `.gitignore` with
+  `node_modules/`. Added `qa-qc-checker/qaqc-tests/.gitignore` to match
+  `tests/.gitignore` and `visualizer/visualizer-tests/.gitignore`.
+  `package-lock.json` IS tracked in each test dir (convention).
+- **Task 1 citation table — several rows carry weakly-sourced thresholds the
+  spec arguably should have forced to `UNSOURCED`.** The Task 1 subagent chose
+  to record every row with a value plus a Notes caveat rather than mark
+  anything `UNSOURCED`. Three rows worth re-reading before shipping:
+  - **HYD-001 fail 2 ft/s** — warn 3 ft/s is MDSHA §5.3.4 B; fail 2 ft/s is
+    HDS-5 convention, not in the repo PDFs.
+  - **HYD-002 fail 15 ft/s** — warn 10 ft/s is MCDOT §4.5.3.1; fail 15 ft/s is
+    HDS-5 convention, not in the repo PDFs.
+  - **HYD-011 warn 0.5 ft, fail 1 ft** — the sourced trigger is PGCo G-25 at
+    2 ft; the 0.5/1 ft thresholds are engineering judgment.
+  An honest cleanup here is a small follow-up commit on the citation table
+  that moves these three to `UNSOURCED` and leaves the rule unimplemented
+  until a human adjudicates. The rules currently fire against the softer
+  thresholds.
+- **Task 6 HYD-007 Manning's-n band.** Plan's inline constants were
+  `LO = 0.009, HI = 0.024` but the plan's own test asserted warn on `n =
+  0.009` (strict-less fails). Widened to `LO = 0.010, HI = 0.035` per MDSHA
+  Table 4-13's published design-value range. Did not weaken the test.
+- **Task 6 HYD-009 crown clearance threshold.** Citation table gives no
+  numeric clearance-below-crown threshold ("design preference, no hard
+  fail"), but the plan's test requires one. Set `hglCrownWarnFt = 1` citing
+  MCDOT §4.3.1's 1-ft-above-crown design ceiling as a symmetric design-
+  preference window. This is a judgment call where the citation did not
+  source a positive threshold the plan's test required.
+
+### Other notes worth not losing
+
+- Users of the citation table should verify MDSHA Fig. 4-8 cover geometry
+  matches the calculator's cover calculation. PGCo G-8 restates HEC-22's
+  rule that cover is measured to top-of-pipe, not finished pavement. If the
+  calculator measures to finished grade, HYD-005 will systematically
+  under-flag.
+- MCDOT §4.3.3(k) requires actual pipe slope ≥ 1% on 15" and 18" pipes — a
+  stricter rule than GEO-002's "slope > 0". Not currently encoded; may be a
+  future HYD-003a.
+- MDSHA §5.3.4 A has three minimum-size tiers (15"/18"/24") depending on
+  longitudinal vs transverse and length. A flat 15" HYD-003 will miss the
+  transverse-run-over-60-ft case.
+
+### Spec 8a detail (unchanged from last session)
 
 The engine — ~980 lines of hydrology, geometry, Manning's, TR-55, HGL and
 intensity code — now lives in `drainage-calculator/lib/calc-engine.js` and is
@@ -74,15 +159,9 @@ These need a human. Nothing below is blocked on anything else.
       `gh-pages` → `d97a6b5`. Live at
       https://khnguyen88.github.io/SD-HH-calculator-vc-v1/ — a hard refresh
       may be needed, GitHub Pages caches aggressively.
-- [ ] **Confirm one Spec 7b scope decision: computed rather than chart-read
-      numbers.** `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md`
-      takes the fallback the 7b spec itself recommends in its closing
-      "Open question": **generate the partial-flow tables from closed-form
-      hydraulics instead of digitizing HDS-5 charts.** That is not a
-      preference — the charts are not in this repo (see §6), so the spec's
-      Phase A Tasks 1–2 as written cannot be executed. Every downstream
-      deliverable is preserved; only the provenance of the numbers changes.
-      Confirm you are happy with that before anyone starts Task 1.
+- [x] **Confirm one Spec 7b scope decision: computed rather than chart-read
+      numbers.** Confirmed 2026-11-29 by the user: closed-form hydraulics
+      instead of HDS-5 chart digitization. Chain B Task 1 is unblocked.
 
       The plan's other decision — the **default partial-flow method** — is
       **settled, and the plan says so in corrections 4 and 5. Do not
@@ -121,28 +200,43 @@ These need a human. Nothing below is blocked on anything else.
 
 Two independent chains. Either can go first.
 
-### Chain A: 8a → 8b
+### Chain A: Spec 8b (in flight — pure-logic layer complete)
 
-**Spec 8b — QA/QC Checker app.** Spec at
-`docs/superpowers/specs/2026-11-28-spec8b-qaqc-checker-design.md`, plan at
-`docs/superpowers/plans/2026-11-28-spec8b-qaqc-checker.md`. A new standalone
-offline app that imports one or more calculator xlsx files, recomputes every
-value against the 8a engine, compares, and reports 38 rules across 4 severity
-levels — HEC-22, county standards, MDSHA, PGCo checklists, plus common-sense
-checks like "downstream invert must not sit above upstream invert". Produces a
-printable sheet and a standalone xlsx report.
+Spec at `docs/superpowers/specs/2026-11-28-spec8b-qaqc-checker-design.md`,
+plan at `docs/superpowers/plans/2026-11-28-spec8b-qaqc-checker.md`. A new
+standalone offline app that imports calculator xlsx files, recomputes every
+value against the 8a engine, and reports 38 rules across 4 severity levels.
 
-It was blocked on 8a and is now unblocked. **Start with the prerequisite, not
-with the 8b plan's Task 1:**
-`docs/superpowers/plans/2026-11-29-spec8b-task0-engine-dual-export.md`.
-`calc-engine.js` has no `typeof window` guard and no `module.exports`, so
-`require()`-ing it in Node throws `ReferenceError: window is not defined`, and
-8b recomputes values against that engine. That prerequisite turned out to be
-**much smaller than it reads** — `window` appears exactly once in the engine's
-1090 lines (`:1062`, the export assignment), confirmed by grepping the whole
-file for `window.` / `document.` / `globalThis`. So it is a one-line conditional
-export, and the other 8 steps are verification. Re-run that grep first: more
-than one hit means someone added a browser dependency and the premise is stale.
+**Tasks 0-8 complete on branch `feature/spec8b-qaqc-checker`** — see §1 for
+commit table. Remaining 8 tasks:
+
+- **Task 9: Jurisdiction overlay.** Plan lines 2533-2685. Additive-only
+  overlays (selecting a jurisdiction *adds* checklist items, never relaxes a
+  merged threshold — Spec 8b decision 10). Small task; the rules module
+  already exposes `OVERLAYS = { none: [] }` and the iterator accepts
+  `opts.overlay`.
+- **Task 10: ASCII layout sketches.** Plan lines 2685-2720. Pre-UI gate;
+  must sketch each breakpoint and get sign-off BEFORE any CSS. User's memory
+  includes this feedback — don't skip it. Decision artifact, no code.
+- **Task 11: App shell.** Plan lines 2720-3013. Biggest remaining task: the
+  dev HTML, import button, findings render, print view, xlsx export wiring.
+  Edits `qa-qc-checker/qa-qc-checker-dev.html`; built file is generated.
+- **Task 12: Build script.** Plan lines 3013-3132. Mirror
+  `visualizer/build-visualizer.js`; inlines SheetJS + calc-engine +
+  xlsx-shape-reader + adapter + recompute + rules. Throws on missing
+  markers.
+- **Task 13: Printable review sheet.** Plan lines 3132-3367.
+- **Task 14: Standalone xlsx findings report.** Plan lines 3367-3609. Must
+  use `bookSST: true` (calculator spec §B.1).
+- **Task 15: Integration tests against real files.** Plan lines 3609-3831.
+- **Task 16: Documentation and deployment.** Plan lines 3831-end.
+
+The fixture builder `qa-qc-checker/qaqc-tests/_model.js` produces a
+`cleanRecomputed` bundle that is a strict subset of what the real recompute
+driver emits. Rules currently probe only `r.pipes[]` and `r.stored` presence,
+so both producers satisfy today's consumers. If a future rule asserts on
+extra fields (e.g. `areaSf`, `capacityPass`, `CA`, `crownPass`), the fixture
+must grow to match.
 
 ### Chain B: 7b → 7c
 
