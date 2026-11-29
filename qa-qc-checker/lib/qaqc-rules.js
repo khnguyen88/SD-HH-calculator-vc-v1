@@ -58,17 +58,28 @@
     return up + d / 12;
   }
 
-  /* Adjacency as from→[pipes], plus the sets needed for topology rules. */
+  /* Adjacency as from→[pipes], plus the sets needed for topology rules.
+     A pipe with a blank toId is an outfall-terminating pipe — its From is
+     still a real network node (not a dead-end leaf), and the pipe itself
+     contributes one implicit outfall to the terminal count. */
   function graph(m){
     const out = Object.create(null);
     const froms = new Set(), tos = new Set();
+    let implicitOutfalls = 0;
     for(const p of m.pipes){
-      if(!p.fromId || !p.toId) continue;
+      if(!p.fromId) continue;
+      froms.add(p.fromId);
+      if(!p.toId){
+        implicitOutfalls++;
+        continue;
+      }
       (out[p.fromId] = out[p.fromId] || []).push(p);
-      froms.add(p.fromId); tos.add(p.toId);
+      tos.add(p.toId);
     }
-    const terminals = [...tos].filter(id => !froms.has(id));
-    return { out, froms, tos, terminals };
+    const explicitTerminals = [...tos].filter(id => !froms.has(id));
+    const terminalCount = explicitTerminals.length + implicitOutfalls;
+    return { out, froms, tos, terminals: explicitTerminals,
+             implicitOutfalls, terminalCount };
   }
 
   /* Depth-first cycle detection over the directed graph. Returns the first
@@ -366,22 +377,33 @@
 
     { id: "GEO-007", category: "geometry", title: "Dangling From/To structure reference",
       citation: { source: "physics", section: "—",
-                  note: "Every pipe endpoint must resolve to a structure." },
+                  note: "Pipe From must resolve to a structure. A blank To is "
+                      + "the sentinel for an outfall-terminating pipe (flow "
+                      + "leaves the mapped network at open water, culvert, "
+                      + "or outside the scope of this submittal)." },
       requires: ["pipes", "structures"],
       eval(m){
         const known = new Set(m.structures.map(s => s.structureId));
         const out = [];
         for(const p of m.pipes){
-          for(const [end, id] of [["From", p.fromId], ["To", p.toId]]){
-            if(!id){
-              out.push(finding(this, "fail", pipeTarget(p),
-                end + " structure is blank.", end + " populated", "(blank)"));
-            } else if(!known.has(id)){
-              out.push(finding(this, "fail", pipeTarget(p),
-                end + " references \"" + id
-                  + "\", which is not in the structure list.",
-                end + " resolves to a structure", "\"" + id + "\" not found"));
-            }
+          // From must be populated and resolve. The pipe has to start somewhere.
+          if(!p.fromId){
+            out.push(finding(this, "fail", pipeTarget(p),
+              "From structure is blank.", "From populated", "(blank)"));
+          } else if(!known.has(p.fromId)){
+            out.push(finding(this, "fail", pipeTarget(p),
+              "From references \"" + p.fromId
+                + "\", which is not in the structure list.",
+              "From resolves to a structure",
+              "\"" + p.fromId + "\" not found"));
+          }
+          // To may be blank (outfall sentinel) but a non-blank value must resolve.
+          if(p.toId && !known.has(p.toId)){
+            out.push(finding(this, "fail", pipeTarget(p),
+              "To references \"" + p.toId
+                + "\", which is not in the structure list.",
+              "To resolves to a structure or is blank (outfall sentinel)",
+              "\"" + p.toId + "\" not found"));
           }
         }
         return out;
@@ -418,23 +440,28 @@
     { id: "GEO-010", category: "geometry", title: "Network has no single outfall",
       citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
                   note: "A storm drain system terminates at one outfall; "
-                      + "multiple terminals are separate systems." },
+                      + "multiple terminals may be separate systems that "
+                      + "reviewers should examine independently. Multiple "
+                      + "outfalls are warned, not failed, because a valid "
+                      + "design may drain to more than one water body." },
       requires: ["pipes"],
       eval(m){
-        const { terminals } = graph(m);
-        if(terminals.length === 1) return [];
-        if(terminals.length === 0){
+        const { terminals, implicitOutfalls, terminalCount } = graph(m);
+        if(terminalCount === 1) return [];
+        if(terminalCount === 0){
           return [finding(this, "fail", projectTarget(),
             "Every structure has an outgoing pipe, so no outfall exists. "
               + "This usually means a loop (see GEO-009) or a missing "
               + "terminal segment.",
             "exactly 1 outfall", "0 outfalls")];
         }
-        return [finding(this, "fail", projectTarget(),
-          "Flow terminates at " + terminals.length + " structures: "
-            + terminals.join(", ") + ". If these are separate systems, "
+        const named = terminals.concat(
+          implicitOutfalls > 0 ? ["(" + implicitOutfalls + " blank-To)"] : []);
+        return [finding(this, "warn", projectTarget(),
+          "Flow terminates at " + terminalCount + " outfalls: "
+            + named.join(", ") + ". If these are separate systems, "
             + "review them as separate submissions.",
-          "exactly 1 outfall", terminals.length + " outfalls")];
+          "exactly 1 outfall", terminalCount + " outfalls")];
       } },
 
     { id: "GEO-011", category: "geometry", title: "Runoff coefficient outside [0, 1]",

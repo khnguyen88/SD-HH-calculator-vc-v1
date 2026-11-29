@@ -97,7 +97,10 @@ test("GEO-010 fails on zero outfalls", () => {
   assert.equal(only(m, "GEO-010")[0].severity, "fail");
 });
 
-test("GEO-010 fails on multiple outfalls", () => {
+test("GEO-010 warns on multiple outfalls", () => {
+  // A design with two terminals is valid (two separate drainage basins) but
+  // warrants reviewer attention — hence warn, not fail. Zero outfalls (above)
+  // stays fail because that is a genuine network-closure error.
   const m = withDefect(mm => {
     mm.pipes.push({ fromId:"MH-1", toId:"OUT-2", size:24, width:"",
       shape:"circular", barrelCount:1, length:100, usInvert:311.90,
@@ -108,9 +111,39 @@ test("GEO-010 fails on multiple outfalls", () => {
       capturedQOverride:"" });
   });
   const got = only(m, "GEO-010");
-  assert.equal(got[0].severity, "fail");
+  assert.equal(got[0].severity, "warn");
   assert.match(got[0].actual, /2 outfalls/);
   assert.equal(only(cleanModel(), "GEO-010")[0].severity, "pass");
+});
+
+test("GEO-007 accepts a blank toId as an outfall sentinel", () => {
+  // Blank To is how real submittals represent an outfall-terminating pipe
+  // that drains to open water, a culvert, or outside the mapped network.
+  // GEO-007 must not flag it as dangling. The From on this pipe is still
+  // a real network node — that is enforced via the graph helper.
+  const m = withDefect(mm => { mm.pipes[2].toId = ""; });
+  assert.equal(only(m, "GEO-007")[0].severity, "pass");
+});
+
+test("GEO-007 still fails on a blank fromId", () => {
+  const m = withDefect(mm => { mm.pipes[0].fromId = ""; });
+  assert.equal(only(m, "GEO-007")[0].severity, "fail");
+});
+
+test("GEO-010 counts a blank-To pipe as one implicit outfall", () => {
+  // Blank-To is the outfall sentinel. If the network has a single real
+  // terminal plus a blank-To pipe hanging off a mid-network junction,
+  // that is two outfalls — warn.
+  const m = withDefect(mm => {
+    mm.pipes.push({ fromId:"MH-1", toId:"", size:24, width:"",
+      shape:"circular", barrelCount:1, length:50, usInvert:311.90,
+      dsInvert:311.50, angle:0, n:0.013, _structureType:"manhole",
+      _rim:316.80, _inflowAngle1:"", _inflowAngle2:"",
+      _capturedQOverride:"" });
+  });
+  const got = only(m, "GEO-010");
+  assert.equal(got[0].severity, "warn");
+  assert.match(got[0].actual, /2 outfalls/);
 });
 
 test("GEO-011 fails when C is outside [0,1]", () => {

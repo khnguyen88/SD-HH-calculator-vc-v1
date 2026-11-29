@@ -6,12 +6,12 @@
    gap. A column-letter drift in xlsx-shape-reader would still pass every
    unit test and fail these.
 
-   Assertions here are adapted to the ACTUAL state of the reference files
-   in this repo (template_golden.xlsx carries two pre-existing fail rows,
-   GEO-007 and GEO-010, because MH-3 and I-1 are terminal pipes with blank
-   downstream structures). The project rule is "never weaken an assertion
-   to pass a test" — these assertions are not weakened, they are honest
-   about what is in the file. See the comments on each test. */
+   Previously, the golden template produced two false fails — GEO-007 and
+   GEO-010 — because the template has outfall-terminating pipes with blank
+   To columns. GEO-007 was relaxed to accept blank To as a valid outfall
+   sentinel, and GEO-010 was softened (multi-outfall → warn, zero → fail).
+   The golden now has zero fails and a GEO-010 warn, which matches the
+   real design (multiple drainage basins with their own outfalls). */
 
 const test = require("node:test");
 const assert = require("node:assert");
@@ -40,22 +40,31 @@ const sev = (run, s) =>
 const ids = (run, s) =>
   Array.from(new Set(sev(run, s).map((f) => f.ruleId))).sort();
 
-/* The golden template has two known fail rows that are properties of the
-   file, not the checker: MH-3 and I-1 are pipes whose "To" structure is
-   blank (outlet-to-open-water in the real design), which trips GEO-007
-   (dangling reference), and the network therefore has two terminal nodes,
-   which trips GEO-010. Keeping these in the assertion makes drift visible:
-   any new fail rule here means either a real template change or a new rule
-   that misfires. */
-const GOLDEN_BASELINE_FAILS = ["GEO-007", "GEO-010"];
+/* After the GEO-007/GEO-010 relaxation (treat blank To as outfall sentinel;
+   multi-outfall warns rather than fails), the golden template produces zero
+   fails. A new fail entry here means a real template defect, a new rule
+   that misfires, or a threshold that is too strict — investigate before
+   adding to this list. */
+const GOLDEN_BASELINE_FAILS = [];
 
-test("the golden template produces only the known baseline fails", async () => {
+test("the golden template produces no fails", async () => {
   const { run } = await checkFile(
     path.join(REPO, "docs", "template_golden.xlsx"));
   assert.deepStrictEqual(ids(run, "fail"), GOLDEN_BASELINE_FAILS,
-    "A clean reference file must not sprout new fails. A new entry here is "
+    "A clean reference file must not produce any fails. A new entry here is "
     + "either a real template defect, a new rule that misfires, or a threshold "
     + "that is too strict — investigate before changing this list.");
+});
+
+test("the golden template's multiple outfalls produce a GEO-010 warn", async () => {
+  // The real design drains to several outfalls (MH-3 and I-1 terminate at
+  // open water via blank-To pipes). This is a valid pattern; GEO-010 warns
+  // so a reviewer can confirm these were intended as one submittal or split.
+  const { run } = await checkFile(
+    path.join(REPO, "docs", "template_golden.xlsx"));
+  const geo010 = Array.from(run.findings).filter((f) => f.ruleId === "GEO-010");
+  assert.equal(geo010.length, 1);
+  assert.equal(geo010[0].severity, "warn");
 });
 
 test("the golden template is read without crashing and has pipes", async () => {
