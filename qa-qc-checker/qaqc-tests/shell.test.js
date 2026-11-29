@@ -42,8 +42,13 @@ test("every rule in the catalog produced at least one finding row", () => {
 test("findings are rendered as HTML with escaped content", () => {
   const w = boot();
   const model = JSON.parse(JSON.stringify(cleanModel()));
+  // Rename the structure AND the pipe endpoint together so the network stays
+  // consistent, then invert the first pipe so GEO-001 fires with a target.id
+  // that carries the malicious string. Without a tripped rule, no finding
+  // pins the string into target.id and the escape assertion is vacuous.
   model.structures[0].structureId = "<script>x</script>";
   model.pipes[0].fromId = "<script>x</script>";
+  model.pipes[0].dsInvert = model.pipes[0].usInvert + 1.0;  // GEO-001 fail
   const out = w.__qaqcShell.check(model, "none");
   const html = out.findings.map(f => f.target.id).join("");
   assert.ok(html.includes("<script>"),
