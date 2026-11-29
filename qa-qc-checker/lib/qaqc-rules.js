@@ -895,7 +895,61 @@
       } },
   ];
 
-  const OVERLAYS = { none: [] };
+  /* ---- jurisdiction overlays ------------------------------------------
+     Additive only (Spec 8b decision 10). An overlay may add rules; it may
+     not remove one or lower a severity, because then a reviewer could make
+     a design pass by changing a dropdown. The overlay test enforces this.
+     Overlay ids are namespaced (PGC-###) so they never collide.
+     Items a computation file cannot possibly answer are "info", not "warn"
+     — a warn a reviewer can never clear is noise, and noise is how a
+     reviewer learns to ignore the whole category (Spec 8b risk 3). */
+  const OVERLAYS = {
+    none: [],
+    pgco: [
+      { id: "PGC-001", category: "checklist",
+        title: "Storm drain profile sheet referenced",
+        citation: { source: PGCO, section: "Submission contents",
+                    note: "PG County requires a profile sheet with the "
+                        + "computation submission." },
+        requires: [],
+        eval(m){
+          const rs = m.rainfallSettings || {};
+          if(String(rs["Profile Sheet"] || "").trim()) return [];
+          return [finding(this, "warn", projectTarget(),
+            "No profile sheet reference recorded in the file. PG County "
+              + "review expects the computations to cite the profile sheet "
+              + "they correspond to.",
+            "profile sheet referenced", "(blank)")];
+        } },
+
+      { id: "PGC-002", category: "checklist",
+        title: "Outfall erosion protection noted",
+        citation: { source: PGCO, section: "Outfall", note: "—" },
+        requires: ["structures"],
+        eval(m){
+          const rs = m.rainfallSettings || {};
+          if(String(rs["Outfall Protection"] || "").trim()) return [];
+          const outfalls = m.structures.filter(s => s.type === "outfall");
+          return outfalls.map(s => finding(this, "warn", structTarget(s),
+            "No outfall erosion protection noted for this outfall.",
+            "protection noted", "(blank)"));
+        } },
+
+      { id: "PGC-003", category: "checklist",
+        title: "Utility conflict review noted",
+        citation: { source: PGCO, section: "General", note: "—" },
+        requires: [],
+        eval(m){
+          const rs = m.rainfallSettings || {};
+          if(String(rs["Utility Review"] || "").trim()) return [];
+          return [finding(this, "info", projectTarget(),
+            "No utility conflict review recorded. This checker cannot "
+              + "evaluate utility conflicts from the computation file; the "
+              + "item is listed so it is not forgotten.",
+            "utility review noted", "(blank)")];
+        } },
+    ],
+  };
 
   const api = { CATALOG_VERSION, rules, run, runOne,
                 AVAILABILITY, OVERLAYS, THRESHOLDS: T, _num: num };
