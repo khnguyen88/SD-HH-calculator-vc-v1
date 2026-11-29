@@ -67,10 +67,16 @@ These need a human. Nothing below is blocked on anything else.
       redeployed since Spec 7 Path A, so the live site predates Specs 7b/8a.
       Deploy runbook: `docs/deployment-runbook.md`. Use the existing worktree
       at `../gh-pages-deploy` — do not create another.
-- [ ] **Write the missing Spec 7b plan.** Commit `90831b9` is titled
-      "design + plan" but only `docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`
-      landed. There is no `docs/superpowers/plans/2026-11-28-spec7b-*.md`.
-      Spec 7c depends on 7b, so 7c is blocked until this exists.
+- [ ] **Review the new Spec 7b plan, specifically its one scope decision.**
+      `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md` now
+      exists. It takes the fallback the 7b spec itself recommends in its closing
+      "Open question": **generate the partial-flow tables from closed-form
+      hydraulics instead of digitizing HDS-5 charts.** That is not a
+      preference — the charts are not in this repo (see §6), so the spec's
+      Phase A Tasks 1–2 as written cannot be executed. Every downstream
+      deliverable is preserved; only the provenance of the numbers changes.
+      Confirm you are happy with computed rather than chart-read values before
+      anyone starts Task 1.
 - [ ] **Optional: finish the Impeccable plugin install.** The marketplace was
       added (`/plugin marketplace add pbakaus/impeccable` succeeded) but the
       plugin itself is not installed: `/plugin` → Discover → Impeccable.
@@ -106,8 +112,22 @@ byte-identical in behavior.
 ### Chain B: 7b → 7c
 
 **Spec 7b — per-shape partial flow + rectangular calc.** Spec at
-`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`.
-**Plan missing — write it first** (see §2).
+`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`,
+plan at `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md`.
+
+**Task 1 of that plan is fully specified, self-contained and verified** — the
+closed-form hydraulics module plus its 7 tests. Its math was checked
+numerically before the plan was written: elliptical area is exact to 1e-16
+against `pi*S*T/4`, the wetted-perimeter quadrature agrees with Ramanujan's
+approximation to 1e-11, the 24x24 circle degenerate case reproduces textbook
+`A = pi*r^2/2` and `P = pi*r`, and the rectangular table matches its closed
+form exactly. **Start there.** Tasks 2–8 are listed with their files and
+decision criteria but still need step-level detail written before execution.
+
+The plan opens with three corrections to the spec. Read them — two are
+load-bearing: the source charts are absent from the repo, and the spec's Config
+row/column numbers (`B8`, helper columns, the `E8:J20` comparison block) are
+all wrong and would collide with existing hidden helper columns.
 
 **Spec 7c — partial-flow display.** Spec at
 `docs/superpowers/specs/2026-11-28-spec7c-partial-flow-display-design.md`,
@@ -259,6 +279,24 @@ Violating any of these produces a broken deliverable, not a style complaint.
 - **`visualizer/storm-drain-visualizer.html` is deliberately gitignored**
   (`.gitignore:41-42`); the calculator's built file is tracked. This asymmetry
   is intentional — do not `git add -f` the visualizer build.
+- **`docs/hif24006.pdf` is HEC-22 4th edition, not HDS-5**, and
+  `docs/hif24006-hec22_v4.pdf` is a byte-identical duplicate of it. It does
+  **not** contain HDS-5 Chart 24 (elliptical partial flow) or Chart 10
+  (rectangular hydraulic elements): a text scan of all 313 pages returns 0 hits
+  for "chart 24", 0 for "hydraulic elements", 0 for "equivalent diameter", and
+  a single qualitative mention of "elliptical" on p. 172. It cites HDS-5 only
+  as the source of laboratory Manning's *n* values (Table 9.1).
+  `MDOTSHADrainageManual.pdf` has no partial-flow tables either. Any task that
+  says "digitize the chart from the repo PDF" cannot be executed as written —
+  compute the values closed-form instead.
+- **`CONFIG_ROWS` in `build_golden.py` still offers `hglMethod = "legacy
+  both-end crown floor"`**, but Spec 6 (`898504d`) deleted that method from the
+  calculator — `legacy-both-crown` appears nowhere in the app and
+  `buildVisualizerPayload` hardcodes `hglMethod: "hec22"`. So the golden
+  template presents a toggle value the app silently ignores. Not yet fixed
+  because it is outside every current spec's scope and changing it breaks the
+  Config pytest assertions and the Spec 3 import contract. Candidate for its
+  own small spec.
 - **Known pre-existing breakage, left alone on purpose:**
   `visualizer/visualizer-tests/fixtures/generate-fixture.js` calls
   `buildWorkbook`, which no longer exists (removed in `0be534a`, replaced by
