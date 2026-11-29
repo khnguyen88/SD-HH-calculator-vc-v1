@@ -257,6 +257,75 @@ def test_config_tab_color_set(config_wb):
 
 
 # ---------------------------------------------------------------------------
+# Spec 7b Task 5: Config comparison block at J3:O20
+# ---------------------------------------------------------------------------
+
+def test_config_comparison_block_header_row(config_wb):
+    """Spec 7b Task 5: J3:O3 holds the header row for the method
+    comparison block."""
+    ws = config_wb["Config"]
+    assert ws["J3"].value == "Shape"
+    assert ws["K3"].value == "Size"
+    assert ws["L3"].value == "Depth (per-shape)"
+    assert ws["M3"].value == "Depth (equiv-d)"
+    assert ws["N3"].value == "Δ Depth (ft)"
+    assert ws["O3"].value == "Note"
+
+
+def test_config_comparison_block_rows_present(config_wb):
+    """Expect at least 10 data rows under the header; first is a known
+    elliptical case (23x14), row 17 is a rectangular case where the
+    equiv-d branch must surface as blank."""
+    ws = config_wb["Config"]
+    assert ws["J4"].value == "elliptical"
+    assert ws["K4"].value == "23x14"
+    row_17_shape = ws["J17"].value
+    assert row_17_shape == "rectangular", (
+        f"expected row 17 shape 'rectangular', got {row_17_shape!r}"
+    )
+
+
+def test_config_comparison_block_formulas_reference_both_methods(config_wb):
+    """L4 and M4 must be closed-form Python-computed constants, not
+    formulas — the block is a static reviewer summary, not a live calc.
+    This keeps the Config sheet self-contained (no cross-sheet deps that
+    would reprice when the SDC data changes). N4 is =L4-M4."""
+    ws = config_wb["Config"]
+    assert isinstance(ws["L4"].value, (int, float))
+    assert isinstance(ws["M4"].value, (int, float))
+    n4 = str(ws["N4"].value)
+    assert n4.startswith("="), f"N4 must be a formula, got {n4!r}"
+    assert "L4" in n4 and "M4" in n4
+
+
+def test_config_comparison_block_rectangular_equivd_blank(config_wb):
+    """Rectangular + equivalent-d is invalid — M column (equiv-d depth)
+    must be blank on rectangular rows."""
+    ws = config_wb["Config"]
+    for r in range(4, 21):
+        if ws.cell(row=r, column=10).value == "rectangular":
+            assert ws.cell(row=r, column=13).value in (None, ""), (
+                f"row {r} rectangular equiv-d depth must be blank, got "
+                f"{ws.cell(row=r, column=13).value!r}"
+            )
+
+
+def test_config_comparison_block_stays_in_j_through_o(config_wb):
+    """Nothing in row 21 or beyond, nothing right of column O."""
+    ws = config_wb["Config"]
+    for r in range(3, 21):
+        for col in range(16, 20):  # P..S
+            assert ws.cell(row=r, column=col).value in (None, ""), (
+                f"stray content at col {col} row {r}: "
+                f"{ws.cell(row=r, column=col).value!r}"
+            )
+    for col in range(10, 16):  # J..O
+        assert ws.cell(row=21, column=col).value in (None, ""), (
+            f"stray content past row 20 at col {col}"
+        )
+
+
+# ---------------------------------------------------------------------------
 # Task 2: rewire_junction_angle_rule
 # ---------------------------------------------------------------------------
 

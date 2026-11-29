@@ -56,6 +56,30 @@ def _find_free_column_for_helper(ws, start_col_letter="BE"):
         f"no free column found for AR_min helper near {start_col_letter}"
     )
 
+# ----- Spec 7b Task 5: Config comparison block data -----
+# Reference rows for the J3:O20 comparison block on the Config sheet.
+# Depth values precomputed from partial_flow_tables (same math as the CSVs
+# that feed DATA3) so the block is stable across workbook rebuilds.
+# Equivalent-d column for rectangular rows is intentionally None — spec
+# correction 5 flags that combination as invalid.
+COMPARISON_BLOCK_ROWS = (
+    # (shape,         size_label, depth_per_shape_ft, depth_equiv_d_ft, note)
+    ("elliptical",    "23x14",    0.613,              0.805,            "ASCE 23x14 at Q/Qf=0.75"),
+    ("elliptical",    "30x19",    0.832,              1.093,            "ASCE 30x19 at Q/Qf=0.75"),
+    ("elliptical",    "34x22",    0.963,              1.265,            "ASCE 34x22 at Q/Qf=0.75"),
+    ("elliptical",    "38x24",    1.051,              1.380,            "ASCE 38x24 at Q/Qf=0.75"),
+    ("elliptical",    "48x30",    1.314,              1.725,            "ASCE 48x30 at Q/Qf=0.75"),
+    ("elliptical",    "68x43",    1.883,              2.473,            "ASCE 68x43 at Q/Qf=0.75"),
+    ("elliptical",    "85x54",    2.365,              3.104,            "ASCE 85x54 at Q/Qf=0.75"),
+    ("elliptical",    "98x63",    2.759,              3.620,            "ASCE 98x63 at Q/Qf=0.75"),
+    ("elliptical",    "116x75",   3.284,              4.312,            "ASCE 116x75 at Q/Qf=0.75"),
+    ("elliptical",    "121x77",   3.371,              4.427,            "ASCE 121x77 at Q/Qf=0.75"),
+    ("rectangular",   "aspect 1", 0.600,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+    ("rectangular",   "aspect 2", 0.550,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+    ("rectangular",   "aspect 3", 0.525,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+    ("rectangular",   "aspect 4", 0.510,              None,             "equiv-d invalid; D_eq=R*4 is circle-only"),
+)
+
 CONFIG_ROWS = (
     # (name,                    default,                               list_options,                                                               citation)
     ("junctionAngleRule",       "smaller-loss",                       ("smaller-loss", "larger-loss"),
@@ -160,6 +184,41 @@ def add_config_sheet(wb):
     ws.column_dimensions["A"].width = 22
     ws.column_dimensions["B"].width = 38
     ws.column_dimensions["C"].width = 70
+
+    # ----- Comparison block at J3:O20 (Spec 7b Task 5) -----
+    # Side-by-side depth comparison between per-shape-lookup and
+    # equivalent-d, for a stable set of ASCE elliptical sizes and all
+    # four rectangular aspects. Static values only — no live SDC deps.
+    cmp_headers = ("Shape", "Size", "Depth (per-shape)", "Depth (equiv-d)",
+                   "Δ Depth (ft)", "Note")
+    for c_offset, h in enumerate(cmp_headers):
+        cell = ws.cell(row=3, column=10 + c_offset, value=h)
+        cell.font = label_font
+        cell.alignment = Alignment(horizontal="center", wrap_text=True)
+
+    for i, (shape, size, d_per, d_eqv, note) in enumerate(COMPARISON_BLOCK_ROWS):
+        r = 4 + i
+        if r > 20:
+            raise RuntimeError(
+                f"COMPARISON_BLOCK_ROWS overflow: row {r} would exceed J3:O20"
+            )
+        ws.cell(row=r, column=10, value=shape)              # J
+        ws.cell(row=r, column=11, value=size)               # K
+        ws.cell(row=r, column=12, value=d_per).font = mono  # L
+        if d_eqv is not None:
+            ws.cell(row=r, column=13, value=d_eqv).font = mono  # M
+        # N: delta formula. If M is blank, delta is blank too.
+        ws.cell(row=r, column=14,
+                value=f'=IF(M{r}="","",ROUND(L{r}-M{r},3))').font = mono
+        ws.cell(row=r, column=15, value=note).font = cite_font  # O
+
+    # Column widths for the comparison block.
+    ws.column_dimensions["J"].width = 14
+    ws.column_dimensions["K"].width = 12
+    ws.column_dimensions["L"].width = 20
+    ws.column_dimensions["M"].width = 20
+    ws.column_dimensions["N"].width = 14
+    ws.column_dimensions["O"].width = 42
 
 
 def _clear_prior_junction_helper(ws):
