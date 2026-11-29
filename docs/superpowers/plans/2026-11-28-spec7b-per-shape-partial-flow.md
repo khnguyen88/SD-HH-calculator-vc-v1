@@ -4,15 +4,17 @@
 
 **Goal:** Give elliptical and rectangular pipes real partial-flow hydraulics instead of a circular equivalent-diameter approximation, and make rectangular pipes compute at all in the calculator UI.
 
-**Architecture:** A new `DATA3` sheet in the golden xlsx carries per-shape partial-flow tables, **generated from closed-form hydraulics in Python** rather than digitized from chart images. A `partialFlowMethod` Config toggle selects equivalent-D (default, preserves Spec 7 behavior) or per-shape lookup. The calculator's `pipeGeometry` gains a rectangular branch, and `calcPipeRow` gains per-barrel division.
+**Architecture:** A new `DATA3` sheet in the golden xlsx carries per-shape partial-flow tables, **generated from closed-form hydraulics in Python** rather than digitized from chart images. A `partialFlowMethod` Config toggle selects `per-shape-lookup` (**the default** — it is the accurate method) or `equivalent-d`, retained only to reproduce output from a prior submittal. The calculator's `pipeGeometry` gains a rectangular branch, and `calcPipeRow` gains per-barrel division.
+
+**Default-method decision — settled, do not re-derive.** `per-shape-lookup` is the default for every shape. See spec corrections 4 and 5 for the measurements behind that. `equivalent-d` is **not** a defensible option for rectangular at all (it understates area by 22–25%) and the toggle must refuse it for that shape.
 
 **Tech Stack:** Python 3.11 + openpyxl + pytest (template side); plain ES5-style JS in `drainage-calculator/lib/calc-engine.js` (app side, post-Spec-8a).
 
 ---
 
-## Read this before starting: four spec corrections
+## Read this before starting: five spec corrections
 
-The spec (`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`) is sound on intent and wrong on four specifics. Verified against the live code on 2026-11-28.
+The spec (`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`) is sound on intent and wrong on five specifics. Verified against the live code on 2026-11-28.
 
 **1. The source PDFs do not contain the charts the spec wants digitized.** The spec's Phase A Tasks 1–2 say to digitize HDS-5 Chart 24 (elliptical) and Chart 10 (rectangular) from `docs/hif24006.pdf`. That file is **HEC-22 4th edition, not HDS-5**, and `docs/hif24006-hec22_v4.pdf` is a byte-identical duplicate of it. A full text scan of all 313 pages found:
 
@@ -47,7 +49,33 @@ Page 172 discusses shape selection qualitatively (Table 9.1 Manning's *n*, Table
 
 Averaging over *all* outputs hides this: area agrees to about 1%, so a blended average passes the 2% gate while depth is wrong by a quarter. The cause is structural, not numerical — the equivalent diameter exceeds the actual rise, so depth has nowhere correct to land. A 23x14 elliptical pipe resolves to `D_eq = 18"`; at half capacity the true depth is 7.00" while the equivalent-D path reports 9.00". That is taller than the pipe's own rise would ever permit as a fraction.
 
-**Therefore Task 8 must report area/velocity delta and depth delta as separate line items, and the decision is already made: `per-shape-lookup` is required for any output that depends on depth** (reported `y`, `d/D`, freeboard checks, and the HGL walk that consumes depth). Equivalent-D remains acceptable for capacity and velocity, which is why it stays available as a toggle rather than being deleted. Do not re-derive the gate; do not average the two categories together.
+**Therefore Task 8 must report area/velocity delta and depth delta as separate line items, and the decision is already made: `per-shape-lookup` is the default for every shape.** It is required outright for anything depth-dependent (reported `y`, `d/D`, freeboard checks, and the HGL walk that consumes depth). `equivalent-d` stays selectable only so a user can reproduce the numbers in a previously-submitted spreadsheet; it is not a design option. Do not re-derive the gate; do not average the two categories together.
+
+Why `D_eq` fails on depth specifically, since knowing the mechanism prevents a wrong "fix": Table 4-6's equivalent diameter **is** the area-equivalent diameter. `SQRT(span*rise)` reproduces the published column to within 0.7 in across the series, because a circle of area `pi*D^2/4` matches an ellipse of area `pi*S*T/4` exactly when `D = sqrt(S*T)`. So the approximation is built to conserve area and makes no claim about depth — and since `D_eq` exceeds the pipe's rise (18 in against a 14 in rise for a 23x14), depth has nowhere correct to land. Area agreeing to ~1% is the approximation working as designed; depth being off 25% is it being asked a question it was never built to answer. Do not attempt to repair this by rescaling `D_eq`.
+
+**5. Rectangular `D_eq` is not an approximation, it is wrong — and the two shapes use incompatible equivalence criteria.** Read `BK` in the live SDC sheet:
+
+```
+BK10 = IF(N10="rectangular", 2*O10*P10/(O10+P10),
+       IF(N10="elliptical",  SQRT(O10*P10),
+                             O10))
+```
+
+Those are two different criteria. `SQRT(span*rise)` matches **area** (above). `2*B*H/(B+H)` matches full-flow **hydraulic radius** — a rectangle's `R_full = B*H/(2*(B+H))`, a circle's is `D/4`, and equating them gives exactly that expression. Matching `R` does not match area, and the miss is large:
+
+| Box | `D_eq` | equivalent-circle area | true area | error |
+|---|---|---|---|---|
+| 36x24 | 28.80 in | 651 in^2 | 864 in^2 | **-24.6%** |
+| 48x36 | 41.14 in | 1330 in^2 | 1728 in^2 | **-23.1%** |
+| 60x48 | 53.33 in | 2234 in^2 | 2880 in^2 | **-22.4%** |
+
+`BF = BE*(AZ/12)^2` rebuilds flow area from that circle, so a rectangular pipe's reported partial-flow area is low by about a quarter. Worse, the criteria are cross-wired against the columns that consume them: full-flow capacity `W` uses `BI` (true per-shape area) with `BJ = BK/48` (equivalent-circle radius), so **rectangular gets the right `R` in `W` and the wrong area in `BF`, while elliptical gets the right area in `BF` and an `R` about 4% high in `W`** (`R_true` = 4.288 in vs 4.486 in for a 23x14). Each shape's `D_eq` suits one column and is then used in both.
+
+Consequences for this plan, all three mandatory:
+
+1. `per-shape-lookup` is the default. Task 3 writes that as the `CONFIG_ROWS` default value.
+2. Task 4's branch must treat `equivalent-d` + `rectangular` as an invalid combination rather than computing it. Surface it the way the sheet already surfaces bad input, and state in `Config!C6` that the option exists only for legacy reproduction.
+3. Task 6's rectangular branch in `calc-engine.js` must compute `R` from true geometry (`A/P`), not from any `D_eq`. The engine's `manningFullFlow` currently hardcodes `R = (equivDiamIn/12)/4`, which is a circle-only identity; a rectangular pipe cannot route through it.
 
 Rectangular is the weaker case still, and for a different reason: a rectangle's flow area grows **linearly** with depth, a circle's does not. The disagreement there is a difference in character, not just magnitude, so no single-number tolerance describes it. Report it qualitatively.
 
@@ -393,11 +421,11 @@ git commit -m "feat(7b): closed-form partial-flow tables for elliptical and rect
 Tasks 2–8 below are specified at the same granularity in the sections that follow. Execute them in order; each ends green and committed.
 
 - **Task 2** — `add_data3_sheet(wb)` in `build_golden.py` + `test_data3_sheet.py`.
-- **Task 3** — `partialFlowMethod` toggle: append to `CONFIG_ROWS`, extend the hidden-column tuple to include `H`, derive the row number rather than hardcoding it.
-- **Task 4** — Branch SDC `BC`/`BE` on `partialFlowMethod`, with a size-to-DATA3-block helper column.
+- **Task 3** — `partialFlowMethod` toggle: append to `CONFIG_ROWS` with default **`per-shape-lookup`** and options `("per-shape-lookup", "equivalent-d")`, extend the hidden-column tuple to include `H`, derive the row number rather than hardcoding it. Note `add_config_sheet` now derives the dropdown range from `len(options)` (changed in `a23d515`), so a 2-option list needs nothing special. `Config!C6` must say `equivalent-d` exists only to reproduce a prior submittal.
+- **Task 4** — Branch SDC `BC`/`BE` on `partialFlowMethod`, with a size-to-DATA3-block helper column. `equivalent-d` + `rectangular` is an invalid combination — do not compute it (spec correction 5).
 - **Task 5** — Comparison block at `Config!J3:O20` (**not** `E8:J20` — that collides with the hidden helpers).
-- **Task 6** — Rectangular branch in `pipeGeometry` **in `calc-engine.js`**, not the dev HTML.
+- **Task 6** — Rectangular branch in `pipeGeometry` **in `calc-engine.js`**, not the dev HTML. It must carry true `A` and `P` so `R = A/P`; `manningFullFlow` hardcodes `R = (equivDiamIn/12)/4`, which is a circle-only identity and cannot be reused (spec correction 5).
 - **Task 7** — Per-barrel division in `calcPipeRow`; cross-check a 2-barrel case against xlsx column T.
-- **Task 8** — `partialflow_comparison_report.md`, reporting **area/velocity delta and depth delta as separate line items** (see spec correction 4). The default-method decision is already settled: `per-shape-lookup` for depth-dependent outputs, `equivalent-d` retained as a toggle for capacity/velocity. Do not average the two categories into one gate.
+- **Task 8** — `partialflow_comparison_report.md`, reporting **area/velocity delta and depth delta as separate line items** (see spec correction 4), and rectangular separately from elliptical (correction 5). The default is already settled — `per-shape-lookup` for every shape — so this report documents the size of the error rather than deciding anything. Do not average the categories into one gate.
 
 Full step-by-step detail for Tasks 2–8 is appended below as each is reached. **Task 1 is fully specified and independently committable — start there.**
