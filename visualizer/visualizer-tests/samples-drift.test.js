@@ -17,6 +17,8 @@ const { loadVisualizer } = require("./_harness");
 
 const CALC_DEV = path.join(__dirname, "..", "..", "drainage-calculator",
   "storm-drain-design-calculator-dev.html");
+const CALC_ENGINE_PATH = path.join(__dirname, "..", "..", "drainage-calculator",
+  "lib", "calc-engine.js");
 
 function loadCalculatorDemo() {
   const html = fs.readFileSync(CALC_DEV, "utf8");
@@ -25,7 +27,27 @@ function loadCalculatorDemo() {
   if (idx < 0) throw new Error('no "use strict" marker in calculator dev html');
   const injection = marker +
     "\nglobalThis.__getApp = () => ({ state, seedExample, computeStructureCalc });";
-  const dom = new JSDOM(html.slice(0, idx) + injection + html.slice(idx + marker.length), {
+  // The __getApp injection must happen BEFORE the calc-engine inline below.
+  // calc-engine.js opens with its own `"use strict";`, so inlining it first
+  // would make indexOf() match the engine's marker and inject __getApp into
+  // the engine's scope, where seedExample/computeStructureCalc do not exist.
+  let instrumented = html.slice(0, idx) + injection + html.slice(idx + marker.length);
+
+  // Spec 8a: the app IIFE now throws unless window.__calcEngine is already
+  // set. jsdom fetches <script src> asynchronously even with
+  // resources:"usable", so the inline app script runs first and trips that
+  // guard. Inline the engine eagerly — the same thing build.js does for the
+  // shipped file and _harness.js does for the visualizer dev HTML.
+  const calcEngineSrc = fs.readFileSync(CALC_ENGINE_PATH, "utf8");
+  instrumented = instrumented.replace(
+    /<script src="lib\/calc-engine\.js"><\/script>/,
+    () => "<script>\n" + calcEngineSrc + "\n</script>"
+  );
+  if (instrumented.includes('<script src="lib/calc-engine.js">')) {
+    throw new Error("failed to inline lib/calc-engine.js into calculator dev html");
+  }
+
+  const dom = new JSDOM(instrumented, {
     runScripts: "dangerously",
     resources: "usable",
     pretendToBeVisual: true,
