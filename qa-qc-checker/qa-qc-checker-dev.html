@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storm Drain QA/QC Checker</title>
+<style>
+/* Dark engineering aesthetic. System fonts only, monospace for all numerics.
+   Layout per docs/superpowers/specs/2026-11-28-spec8b-qaqc-layout-sketches.md
+
+   Palette borrowed from the calculator so the three apps feel consistent:
+   --bg / --panel / --border / --fail / --warn / --pass / --accent are the
+   same hex values used by storm-drain-design-calculator-dev.html. INFO is
+   given its own distinct hue so a reviewer never confuses "INFO 14" with
+   "14 more things that passed" (plan Step 1 note). */
+:root{
+  --bg:#0B1220;
+  --panel:#121B2B;
+  --panel-alt:#16202F;
+  --panel-raise:#1B2740;
+  --border:#26374D;
+  --border-soft:#1E2C3F;
+  --text:#E7EEF6;
+  --muted:#8FA3BF;
+  --muted-2:#5D7291;
+  --accent:#38C6B4;
+  --accent-dim:#2A9D8F;
+  --accent-soft:rgba(56,198,180,0.12);
+  /* Severity — fixed across every breakpoint (layout invariant 1). */
+  --fail:#E5484D;
+  --fail-soft:rgba(229,72,77,0.14);
+  --warn:#E5B94D;
+  --warn-soft:rgba(229,185,77,0.14);
+  --info:#5CB0F4;
+  --info-soft:rgba(92,176,244,0.14);
+  --pass:#3DD68C;
+  --pass-soft:rgba(61,214,140,0.14);
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+  --radius:6px;
+}
+
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-ui);
+  font-size:14px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  /* Layout invariant 6: never horizontally scroll at any breakpoint. */
+  overflow-x:hidden;
+}
+
+button, input, select{ font-family:inherit; font-size:inherit; color:inherit; }
+
+/* ---------- Toolbar ---------- */
+#toolbar{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  padding:12px 20px;
+  background:var(--panel);
+  border-bottom:1px solid var(--border);
+}
+#toolbar h1{
+  font-size:14px;
+  margin:0;
+  letter-spacing:1.2px;
+  font-weight:700;
+  white-space:nowrap;
+  color:var(--text);
+}
+#toolbar input[type="file"]{
+  color:var(--muted);
+  font-size:12px;
+  max-width:260px;
+}
+#toolbar select, #toolbar button{
+  background:var(--panel-alt);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  color:var(--text);
+  padding:6px 11px;
+  font-size:12.5px;
+  cursor:pointer;
+}
+#toolbar select:hover, #toolbar button:not(:disabled):hover{
+  background:var(--panel-raise);
+  border-color:var(--muted-2);
+}
+#toolbar button:disabled{
+  opacity:0.4;
+  cursor:not-allowed;
+}
+/* Print and export sit on the right. The chip row is NOT in the toolbar —
+   it is its own section below, so the toolbar never has to compete with the
+   live summary for width. (Layout sketches §1.) */
+#toolbar .spacer{ flex:1 1 auto; }
+
+/* ---------- File meta line + chip row ---------- */
+#fileMeta{
+  padding:8px 20px;
+  background:var(--panel-alt);
+  border-bottom:1px solid var(--border-soft);
+  color:var(--muted);
+  font-size:12px;
+  font-family:var(--font-mono);
+  /* Reviewed file name and catalog version both live here, visible on every
+     surface (layout invariants 4 and 5). */
+}
+#chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  padding:10px 20px;
+  background:var(--bg);
+  border-bottom:1px solid var(--border-soft);
+}
+.chip{
+  background:transparent;
+  border:1px solid var(--border);
+  border-radius:999px;
+  color:var(--muted);
+  padding:4px 11px;
+  font-size:12px;
+  font-family:var(--font-mono);
+  letter-spacing:0.3px;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+}
+.chip::before{
+  content:"";
+  display:inline-block;
+  width:9px;
+  height:9px;
+  border-radius:2px;
+  background:var(--muted);
+}
+.chip:hover{ color:var(--text); border-color:var(--muted-2); }
+.chip.active{ background:var(--panel-raise); color:var(--text); border-color:var(--text); }
+.chip.sev-fail::before{ background:var(--fail); }
+.chip.sev-warn::before{ background:var(--warn); }
+.chip.sev-info::before{ background:var(--info); }
+.chip.sev-pass::before{ background:var(--pass); }
+.chip.sev-fail{ color:var(--fail); }
+.chip.sev-warn{ color:var(--warn); }
+.chip.sev-info{ color:var(--info); }
+.chip.sev-pass{ color:var(--pass); }
+
+/* ---------- Findings main area ---------- */
+#findings{
+  padding:16px 20px 40px 20px;
+  max-width:1100px;
+  margin:0 auto;
+}
+#findings > p{ color:var(--muted); }
+#findings p.err{ color:var(--fail); font-family:var(--font-mono); }
+
+/* Category disclosure */
+details.cat{
+  margin:10px 0 14px 0;
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  background:var(--panel);
+  overflow:hidden;
+}
+details.cat > summary{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:10px 14px;
+  font-size:13px;
+  font-weight:700;
+  letter-spacing:0.6px;
+  color:var(--text);
+  cursor:pointer;
+  background:var(--panel-alt);
+  border-bottom:1px solid var(--border-soft);
+  list-style:none;
+}
+details.cat > summary::-webkit-details-marker{ display:none; }
+details.cat > summary::before{
+  content:"\25B8"; /* right triangle */
+  display:inline-block;
+  margin-right:8px;
+  color:var(--muted-2);
+  transition:transform 120ms;
+}
+details.cat[open] > summary::before{
+  transform:rotate(90deg);
+}
+details.cat > summary .tally{
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  font-weight:500;
+  color:var(--muted);
+  letter-spacing:0;
+}
+
+/* Finding row */
+.finding{
+  padding:10px 14px;
+  border-top:1px solid var(--border-soft);
+  /* Layout invariant 3: no action button on a finding row. The row is a
+     read-only record. */
+}
+.finding:first-of-type{ border-top:none; }
+.finding .sev{
+  display:inline-block;
+  font-family:var(--font-mono);
+  font-size:10.5px;
+  font-weight:700;
+  letter-spacing:0.6px;
+  padding:1px 7px;
+  border-radius:3px;
+  margin-right:8px;
+  vertical-align:1px;
+}
+.finding.sev-fail .sev{ background:var(--fail-soft); color:var(--fail); }
+.finding.sev-warn .sev{ background:var(--warn-soft); color:var(--warn); }
+.finding.sev-info .sev{ background:var(--info-soft); color:var(--info); }
+.finding.sev-pass .sev{ background:var(--pass-soft); color:var(--pass); }
+
+.finding .rid{
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  color:var(--muted);
+  margin-right:8px;
+}
+.finding .tgt{
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  color:var(--text);
+  margin-right:8px;
+  word-break:break-word;
+}
+.finding .ttl{
+  font-size:13px;
+  color:var(--text);
+}
+.finding .detail{
+  margin-top:4px;
+  color:var(--muted);
+  font-size:12.5px;
+  /* Long detail sentences wrap rather than overflow. Invariant 6. */
+  word-wrap:break-word;
+  overflow-wrap:break-word;
+}
+.finding .meta{
+  margin-top:4px;
+  font-family:var(--font-mono);
+  font-size:11.5px;
+  color:var(--muted-2);
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 14px;
+  align-items:baseline;
+}
+.finding .meta .cite{
+  margin-left:auto;
+  color:var(--muted);
+}
+
+/* ---------- Tablet 768–1199 ---------- */
+@media (max-width: 1199px){
+  #findings{ max-width:none; }
+}
+
+/* ---------- Mobile < 768 ---------- */
+@media (max-width: 767px){
+  #toolbar{ padding:10px 12px; gap:8px; }
+  #toolbar h1{ font-size:13px; }
+  #fileMeta{ padding:8px 12px; }
+  #chips{ padding:8px 12px; gap:6px; }
+  #findings{ padding:12px 12px 32px 12px; }
+  details.cat > summary{ padding:9px 12px; font-size:12.5px; }
+  .finding{ padding:10px 12px; }
+  .finding .meta{
+    /* At narrow widths the citation drops to its own line rather than
+       stealing space from the `actual` value (sketches §2, §3). */
+    flex-direction:column;
+    gap:2px;
+  }
+  .finding .meta .cite{ margin-left:0; }
+}
+
+/* ---------- Print ----------
+   Print is a SEPARATE RENDER: the whole on-screen tree is hidden and
+   #print-host is unveiled with the output of buildPrintSheet(). The screen
+   view is filtered and collapsible, which would silently drop findings from
+   a signed record — layout sketches §4 and the plan Task 13 rationale. */
+#print-host { display: none; }
+@media print{
+  body{ background:#fff; color:#000; overflow:visible; }
+  body > *:not(#print-host){ display:none !important; }
+  #print-host{ display:block; }
+  .print-sheet { color:#000; background:#fff; font-size:9pt;
+                 font-family:var(--font-ui); }
+  .print-sheet h1 { font-size:13pt; margin:0 0 6pt; }
+  .print-meta, .print-findings, .print-sig {
+    width:100%; border-collapse:collapse; margin-bottom:8pt;
+  }
+  .print-meta th { text-align:left; width:14%; background:#eee; }
+  .print-meta td { width:36%; }
+  .print-meta th, .print-meta td,
+  .print-findings th, .print-findings td {
+    border:0.5pt solid #000; padding:2pt 3pt;
+  }
+  /* display:table-header-group repeats the <thead> on every printed page.
+     Without it a three-page finding list has unlabelled columns on pages
+     two and three — the single most common complaint about printed audit
+     sheets. */
+  .print-findings thead { display:table-header-group; }
+  .print-findings tr { page-break-inside:avoid; }
+  .print-detail { font-size:8pt; }
+  .print-cite { font-size:7.5pt; font-family:var(--font-mono); }
+  .print-counts { margin:0 0 6pt; font-family:var(--font-mono); }
+  .print-sig td { border:0; padding-top:18pt; }
+  @page { size: landscape; margin: 0.4in; }
+}
+</style>
+</head>
+<body>
+
+<header id="toolbar">
+  <h1>QA/QC CHECKER</h1>
+  <input type="file" id="fileInput" accept=".xlsx,.json">
+  <select id="overlaySelect">
+    <option value="none">Overlay: none</option>
+    <option value="pgco">Overlay: PG County</option>
+  </select>
+  <span class="spacer"></span>
+  <button id="btnPrint" disabled>Print sheet</button>
+  <button id="btnExport" disabled>Export xlsx report</button>
+</header>
+
+<section id="fileMeta" hidden></section>
+<section id="chips" hidden></section>
+<main id="findings"></main>
+<section id="print-host" aria-hidden="true"></section>
+
+<script>/* SHEETJS_BUNDLE */</script>
+<!-- CALC_ENGINE_PLACEHOLDER -->
+<script src="../drainage-calculator/lib/calc-engine.js"></script>
+<!-- XLSX_SHAPE_READER_PLACEHOLDER -->
+<script src="../drainage-calculator/lib/xlsx-shape-reader.js"></script>
+<!-- QAQC_ADAPTER_PLACEHOLDER -->
+<script src="lib/qaqc-adapter.js"></script>
+<!-- QAQC_RECOMPUTE_PLACEHOLDER -->
+<script src="lib/qaqc-recompute.js"></script>
+<!-- QAQC_RULES_PLACEHOLDER -->
+<script src="lib/qaqc-rules.js"></script>
+
+<script>
+(function(){
+  "use strict";
+
+  for(const g of ["__calcEngine","__xlsxShapeReader","__qaqcAdapter",
+                  "__qaqcRecompute","__qaqcRules"]){
+    if(!window[g]){
+      throw new Error(g + " not loaded — did you open the BUILT file?");
+    }
+  }
+
+  const el = (id) => document.getElementById(id);
+  const SEVERITIES = ["fail","warn","info","pass"];
+  const CATEGORIES = [
+    ["geometry",  "GEOMETRY & PHYSICS"],
+    ["hydraulic", "HYDRAULIC CRITERIA"],
+    ["recompute", "RECOMPUTE"],
+    ["checklist", "COMPLETENESS"],
+    ["integrity", "INTEGRITY"],
+  ];
+
+  let lastRun = null;        // { model, findings, meta }
+  let activeFilter = null;   // null = show all
+
+  /* ---- the whole pipeline, in one place ----------------------------
+     Running check() establishes lastRun + meta so that render() and
+     buildPrintSheet() both have a consistent record to read. The file-
+     import path calls this AND then overrides meta.fileName / timestamp
+     from the real file; the test-harness path takes the defaults. */
+  function check(model, overlay){
+    const engineState = window.__qaqcAdapter.toEngineState(model);
+    const recomputed  = window.__qaqcRecompute.recompute(
+      model, engineState, window.__calcEngine);
+    const findings    = window.__qaqcRules.run(model, recomputed, { overlay });
+    lastRun = {
+      model, recomputed, findings,
+      meta: {
+        fileName: "(in-memory)",
+        shape: model._shape || "unknown",
+        contractVersion: (model.config && model.config.contractVersion) ?? "—",
+        overlay: overlay || "none",
+        catalogVersion: window.__qaqcRules.CATALOG_VERSION,
+        timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+      },
+    };
+    render();
+    return lastRun;
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({
+      "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+  }
+
+  /* ---- import ------------------------------------------------------ */
+  el("fileInput").addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if(!file) return;
+    try {
+      const model = file.name.toLowerCase().endsWith(".json")
+        ? JSON.parse(await file.text())
+        : readWorkbook(new Uint8Array(await file.arrayBuffer()));
+      check(model, el("overlaySelect").value);
+      // check() already filled meta; override the fields the real file knows.
+      lastRun.meta.fileName = file.name;
+      render();
+      el("btnPrint").disabled = false;
+      el("btnExport").disabled = false;
+    } catch (err) {
+      el("findings").innerHTML =
+        '<p class="err">Could not read this file: '
+        + escapeHtml(err.message) + "</p>";
+      el("btnPrint").disabled = true;
+      el("btnExport").disabled = true;
+    }
+  });
+
+  function readWorkbook(src){
+    // Accept either raw bytes (from the file input) or a pre-parsed SheetJS
+    // workbook (from integration tests that read the file themselves).
+    const wb = (src && src.SheetNames) ? src
+             : XLSX.read(src, { type: "array" });
+    const R = window.__xlsxShapeReader;
+    const shape = R.detectShape(wb);
+    if(shape === "robust") return R.readRobustWorkbook(wb);
+    if(shape === "simple") return R.readSimpleWorkbook(wb);
+    if(shape === "legacy-native") return R.readLegacyNativeWorkbook(wb);
+    throw new Error("Unrecognized workbook shape. Expected a storm drain "
+      + "template (golden, legacy WIP, or calculator-native export).");
+  }
+
+  el("overlaySelect").addEventListener("change", () => {
+    if(!lastRun) return;
+    const prevFileName = lastRun.meta.fileName;
+    const overlay = el("overlaySelect").value;
+    check(lastRun.model, overlay);
+    // Preserve the imported file name across overlay toggles; check() reset it.
+    lastRun.meta.fileName = prevFileName;
+    render();
+  });
+
+  /* ---- render ------------------------------------------------------ */
+  function render(){
+    const { findings, meta } = lastRun;
+
+    el("fileMeta").hidden = false;
+    el("fileMeta").textContent = meta.fileName + " · " + meta.shape
+      + " shape · contract v" + meta.contractVersion
+      + " · catalog v" + meta.catalogVersion;
+
+    const counts = {};
+    for(const s of SEVERITIES){
+      counts[s] = findings.filter(f => f.severity === s).length;
+    }
+    el("chips").hidden = false;
+    el("chips").innerHTML = SEVERITIES.map(s =>
+      '<button class="chip sev-' + s
+        + (activeFilter === s ? " active" : "")
+        + '" data-sev-filter="' + s + '">' + s.toUpperCase() + " "
+        + counts[s] + "</button>").join("");
+    el("chips").querySelectorAll(".chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const s = btn.dataset.sevFilter;
+        activeFilter = (activeFilter === s) ? null : s;
+        render();
+      });
+    });
+
+    const shown = activeFilter
+      ? findings.filter(f => f.severity === activeFilter) : findings;
+
+    el("findings").innerHTML = CATEGORIES.map(([key, label]) => {
+      const rows = shown.filter(f => f.category === key);
+      if(!rows.length) return "";
+      const nFail = rows.filter(f => f.severity === "fail").length;
+      const nWarn = rows.filter(f => f.severity === "warn").length;
+      const tally = [nFail ? nFail + " fail" : null,
+                     nWarn ? nWarn + " warn" : null]
+                    .filter(Boolean).join(" · ") || rows.length + " checked";
+      // Sections with failures start expanded so the worst news needs no
+      // click; everything else collapses.
+      return '<details class="cat"' + (nFail ? " open" : "")
+        + '><summary>' + label + '<span class="tally">' + tally
+        + "</span></summary>"
+        + rows.map(renderFinding).join("") + "</details>";
+    }).join("") || "<p>No findings for this filter.</p>";
+  }
+
+  function renderFinding(f){
+    return '<div class="finding sev-' + f.severity + '" data-rule="'
+      + escapeHtml(f.ruleId) + '">'
+      + '<span class="sev">' + f.severity.toUpperCase() + "</span> "
+      + '<span class="rid">' + escapeHtml(f.ruleId) + "</span> "
+      + '<span class="tgt">' + escapeHtml(f.target.id) + "</span> "
+      + '<span class="ttl">' + escapeHtml(f.title) + "</span>"
+      + '<div class="detail">' + escapeHtml(f.detail) + "</div>"
+      + '<div class="meta">exp: ' + escapeHtml(f.expected)
+      + "   act: " + escapeHtml(f.actual)
+      + '   <span class="cite">' + escapeHtml(f.citation.source)
+      + (f.citation.section && f.citation.section !== "—"
+          ? " " + escapeHtml(f.citation.section) : "")
+      + "</span></div></div>";
+  }
+
+  /* ---- printable review sheet -------------------------------------
+     This is a SEPARATE RENDER, not the screen's tree with CSS tricks.
+     The screen view is filtered by severity chip and collapsed by
+     <details>; both are reviewer conveniences that would silently drop
+     findings from a signed audit record. buildPrintSheet() goes back
+     to lastRun.findings directly so nothing can leak in from the DOM
+     state at print time.
+
+     Rows are sorted by rule-ID (not severity) because the printed sheet
+     is consumed as "has GEO-007 been checked?" — rule-ID order lets the
+     reviewer scan the IDs. The on-screen view sorts by severity because
+     the screen reader's primary question is "how bad is it?" instead.
+     Layout sketches §4 is the authoritative spec. */
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  const SEV_LABEL = { fail: "FAIL", warn: "WARN", info: "INFO", pass: "PASS" };
+
+  function citeText(c){
+    if(!c) return "—";
+    const sec = (c.section && c.section !== "—") ? " " + c.section : "";
+    return (c.source || "—") + sec;
+  }
+
+  function buildPrintSheet(){
+    if(!lastRun) throw new Error("Nothing to print — run a check first.");
+    const run = lastRun;
+    const m = run.meta;
+
+    const counts = { fail: 0, warn: 0, info: 0, pass: 0 };
+    for(const f of run.findings) counts[f.severity]++;
+
+    // Rule-ID order, then target id, so a multi-target rule reads top-to-
+    // bottom predictably instead of alphabetizing targets at random.
+    const rows = [...run.findings].sort((a, b) => {
+      if(a.ruleId !== b.ruleId) return a.ruleId < b.ruleId ? -1 : 1;
+      const ta = (a.target && a.target.id) || "", tb = (b.target && b.target.id) || "";
+      return ta < tb ? -1 : ta > tb ? 1 : 0;
+    });
+
+    const head =
+      '<table class="print-meta">' +
+      '<tr><th>File</th><td>' + esc(m.fileName) + '</td>' +
+      '<th>Reviewed</th><td>' + esc(m.timestamp) + '</td></tr>' +
+      '<tr><th>Template shape</th><td>' + esc(m.shape) + '</td>' +
+      '<th>Contract version</th><td>' + esc(m.contractVersion) + '</td></tr>' +
+      '<tr><th>Checklist overlay</th><td>' + esc(m.overlay) + '</td>' +
+      '<th>Rule catalog</th><td>' + esc(m.catalogVersion) + '</td></tr>' +
+      '</table>' +
+      '<p class="print-counts">' +
+      counts.fail + ' fail &middot; ' + counts.warn + ' warn &middot; ' +
+      counts.info + ' not evaluated &middot; ' + counts.pass + ' pass</p>';
+
+    const body = rows.map((f) =>
+      '<tr data-print-row data-print-rule="' + esc(f.ruleId) + '">' +
+      '<td>' + esc(f.ruleId) + '</td>' +
+      '<td>' + SEV_LABEL[f.severity] + '</td>' +
+      '<td>' + esc(f.category) + '</td>' +
+      '<td>' + esc(f.target && f.target.id) + '</td>' +
+      '<td>' + esc(f.title) + '<br><span class="print-detail">' + esc(f.detail) + '</span></td>' +
+      '<td>' + esc(f.expected) + '</td>' +
+      '<td>' + esc(f.actual) + '</td>' +
+      '<td class="print-cite">' + esc(citeText(f.citation)) + '</td>' +
+      '</tr>'
+    ).join("");
+
+    const sig =
+      '<table class="print-sig"><tr>' +
+      '<td>Reviewed by _______________________________</td>' +
+      '<td>Date _________________</td>' +
+      '</tr></table>';
+
+    return '<section class="print-sheet"><h1>Storm Drain QA/QC Review</h1>' + head +
+      '<table class="print-findings"><thead><tr>' +
+      '<th>Rule</th><th>Result</th><th>Category</th><th>Target</th>' +
+      '<th>Finding</th><th>Expected</th><th>Actual</th><th>Citation</th>' +
+      '</tr></thead><tbody>' + body + '</tbody></table>' + sig + '</section>';
+  }
+
+  function printReport(){
+    const host = document.getElementById("print-host");
+    host.innerHTML = buildPrintSheet();
+    window.print();
+  }
+
+  el("btnPrint").addEventListener("click", printReport);
+
+  /* ---- standalone xlsx report -------------------------------------
+     A brand-new workbook is built with aoa_to_sheet. The imported
+     workbook is never touched — risk 5's read-only guarantee. The
+     builder ignores any argument passed to it on purpose: a signature
+     that can't receive the source workbook can't accidentally write
+     into it. bookSST:true is mandated by calculator spec §B.1 for
+     every xlsx this project writes. */
+  const WRITE_OPTS = { bookType: "xlsx", bookSST: true, type: "array" };
+
+  const FINDING_HEADER = ["Rule", "Result", "Category", "Target Kind", "Target",
+                          "Title", "Detail", "Expected", "Actual", "Citation"];
+
+  // Report-local category labels. The on-screen CATEGORIES tuple's
+  // right-hand labels are loud all-caps panel titles ("GEOMETRY &
+  // PHYSICS"); the xlsx Summary wants short, tidy row headers.
+  const REPORT_CATEGORIES = [
+    ["geometry",  "Geometry"],
+    ["hydraulic", "Hydraulics"],
+    ["recompute", "Recompute"],
+    ["checklist", "Checklist"],
+    ["integrity", "Integrity"],
+  ];
+
+  function citeCell(c){
+    if(!c) return "—";
+    const sec = (c.section && c.section !== "—") ? " " + c.section : "";
+    return (c.source || "—") + sec;
+  }
+
+  function buildReportWorkbook(){
+    if(!lastRun) throw new Error("Nothing to export — run a check first.");
+    const run = lastRun;
+    const m = run.meta;
+
+    const rows = [...run.findings].sort((a, b) => {
+      if(a.ruleId !== b.ruleId) return a.ruleId < b.ruleId ? -1 : 1;
+      const ta = (a.target && a.target.id) || "", tb = (b.target && b.target.id) || "";
+      return ta < tb ? -1 : ta > tb ? 1 : 0;
+    });
+
+    const aoa = [FINDING_HEADER.slice()];
+    for(const f of rows){
+      aoa.push([f.ruleId, SEV_LABEL[f.severity], f.category,
+                (f.target && f.target.kind) || "", (f.target && f.target.id) || "",
+                f.title, f.detail, f.expected, f.actual, citeCell(f.citation)]);
+    }
+    const findings = XLSX.utils.aoa_to_sheet(aoa);
+    findings["!cols"] = [{ wch: 9 }, { wch: 7 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
+                         { wch: 34 }, { wch: 52 }, { wch: 16 }, { wch: 16 }, { wch: 44 }];
+    findings["!autofilter"] = {
+      ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 },
+                                     e: { r: aoa.length - 1, c: FINDING_HEADER.length - 1 } })
+    };
+
+    const tally = {};
+    for(const [key] of REPORT_CATEGORIES) tally[key] = { fail: 0, warn: 0, info: 0, pass: 0 };
+    const totals = { fail: 0, warn: 0, info: 0, pass: 0 };
+    for(const f of run.findings){
+      if(tally[f.category]) tally[f.category][f.severity]++;
+      if(totals[f.severity] != null) totals[f.severity]++;
+    }
+
+    // Header block matches the printed sheet exactly (layout spec §4,
+    // cross-breakpoint invariant 4: catalog version + reviewed file +
+    // overlay + timestamp always ride together).
+    const sum = [
+      ["Storm Drain QA/QC Review"],
+      [],
+      ["File", m.fileName],
+      ["Reviewed", m.timestamp],
+      ["Template shape", m.shape],
+      ["Contract version", m.contractVersion],
+      ["Checklist overlay", m.overlay],
+      ["Rule catalog", m.catalogVersion],
+      [],
+      ["Category", "Fail", "Warn", "Not evaluated", "Pass"],
+    ];
+    for(const [key, label] of REPORT_CATEGORIES){
+      const t = tally[key];
+      sum.push([label, t.fail, t.warn, t.info, t.pass]);
+    }
+    sum.push(["Total", totals.fail, totals.warn, totals.info, totals.pass]);
+    const summary = XLSX.utils.aoa_to_sheet(sum);
+    summary["!cols"] = [{ wch: 22 }, { wch: 7 }, { wch: 7 }, { wch: 15 }, { wch: 7 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, findings, "Findings");
+    XLSX.utils.book_append_sheet(wb, summary, "Summary");
+    return wb;
+  }
+
+  function getWriteOptions(){ return Object.assign({}, WRITE_OPTS); }
+
+  function exportReport(){
+    const wb = buildReportWorkbook();
+    const run = lastRun;
+    const base = String(run.meta.fileName || "review").replace(/\.[^.]+$/, "");
+    const stamp = new Date().toISOString().slice(0, 10);
+    const out = XLSX.write(wb, WRITE_OPTS);
+    const blob = new Blob([out], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = base + "-qaqc-" + stamp + ".xlsx";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  el("btnExport").addEventListener("click", exportReport);
+
+  window.__qaqcShell = { check, render, buildPrintSheet,
+                         buildReportWorkbook, getWriteOptions,
+                         readWorkbook,
+                         getLastRun: () => lastRun };
+})();
+</script>
+</body>
+</html>

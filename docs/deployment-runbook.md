@@ -1,16 +1,18 @@
 # Deployment Runbook
 
-Operational runbook for both apps deployed to GitHub Pages:
+Operational runbook for the three apps deployed to GitHub Pages:
 
 - **Storm drain design calculator** (`index.html` at root)
 - **HGL/EGL visualizer** (`visualizer.html` at root)
+- **QA/QC Checker** (`qa-qc-checker.html` at root)
 
-Both are build artifacts of `main`: `gh-pages`'s files are byte-identical copies of the built HTML from `drainage-calculator/` and `visualizer/`, which are themselves built from the paired `-dev.html` files via `build.js` / `build-visualizer.js`. Never hand-edit `gh-pages` content — always re-copy from `main`.
+All three are build artifacts of `main`: `gh-pages`'s files are byte-identical copies of the built HTML from `drainage-calculator/`, `visualizer/`, and `qa-qc-checker/`, which are themselves built from the paired `-dev.html` files via `build.js` / `build-visualizer.js` / `build-qaqc.js`. Never hand-edit `gh-pages` content — always re-copy from `main`.
 
 ## Live URLs
 
 - Calculator: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/
 - Visualizer: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/visualizer.html
+- QA/QC Checker: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/qa-qc-checker.html
 
 ## Repo
 
@@ -22,6 +24,7 @@ GitHub Pages serves from the `gh-pages` branch, root (`/`). The branch contains:
 
 - `index.html` — byte-identical copy of `drainage-calculator/storm-drain-design-calculator.html` from `main`.
 - `visualizer.html` — byte-identical copy of `visualizer/storm-drain-visualizer.html` from `main` (the latter is built locally and is not committed to `main`; only the dev source is).
+- `qa-qc-checker.html` — byte-identical copy of `qa-qc-checker/qa-qc-checker.html` from `main` (also built locally; not committed to `main`).
 - `README.md` — small file pointing back at `main` and explaining that `gh-pages` is an artifact branch.
 
 No build step, no Actions workflow, no Jekyll. Pages serves the raw files at the site root.
@@ -98,9 +101,31 @@ Notes:
 - The dev source (`visualizer/storm-drain-visualizer-dev.html`) is committed to `main`; the built artifact is not.
 - If the build is deterministic and the dev source didn't change, the `diff --cached --quiet` guard turns the commit into a no-op.
 
-## Redeploy Both (combined)
+## Redeploy QA/QC Checker
 
-If both apps need deploying together, build both first on `main`, then do a single `gh-pages` commit that stages both files:
+Like the visualizer, the QA/QC Checker's built `qa-qc-checker.html` is **not** committed to `main` — only the dev source and the module files it inlines are tracked. Build locally on `main`, then copy the built file into the gh-pages worktree.
+
+```bash
+git checkout main && git pull
+# Build the dist file from the dev file (produces qa-qc-checker/qa-qc-checker.html locally)
+node qa-qc-checker/build-qaqc.js
+npm --prefix qa-qc-checker/qaqc-tests test   # confirm "fail 0" before deploying
+# Deploy into the persistent gh-pages worktree
+cp qa-qc-checker/qa-qc-checker.html ../gh-pages-deploy/qa-qc-checker.html
+git -C ../gh-pages-deploy add qa-qc-checker.html
+git -C ../gh-pages-deploy diff --cached --quiet || git -C ../gh-pages-deploy commit -m "Redeploy qa-qc-checker from main"
+git -C ../gh-pages-deploy push origin gh-pages
+```
+
+Notes:
+- The build script inlines SheetJS, the calc engine, the shape reader, and the three qaqc modules into one self-contained file. No CDN, no internet.
+- `grep -c '<script src=' qa-qc-checker/qa-qc-checker.html` must be `0`. Any non-zero count means an external script would 404 offline.
+- The checker is read-only — it never writes to the file under review. Its xlsx report is always a new workbook.
+- Rule thresholds must trace to `docs/template-analysis/qaqc-rule-citations.md`. A build that would ship an uncited rule is a spec violation; fix the citation table, do not deploy.
+
+## Redeploy All Three (combined)
+
+If all three apps need deploying together, build all three first on `main`, then do a single `gh-pages` commit that stages all three files:
 
 ```bash
 git checkout main && git pull
@@ -110,10 +135,13 @@ git diff --cached --quiet || git commit -m "build: rebuild dist from dev file"
 git push origin main
 node visualizer/build-visualizer.js
 npm --prefix visualizer/visualizer-tests test
+node qa-qc-checker/build-qaqc.js
+npm --prefix qa-qc-checker/qaqc-tests test
 cp drainage-calculator/storm-drain-design-calculator.html ../gh-pages-deploy/index.html
 cp visualizer/storm-drain-visualizer.html ../gh-pages-deploy/visualizer.html
-git -C ../gh-pages-deploy add index.html visualizer.html
-git -C ../gh-pages-deploy diff --cached --quiet || git -C ../gh-pages-deploy commit -m "Redeploy calculator and visualizer from main"
+cp qa-qc-checker/qa-qc-checker.html ../gh-pages-deploy/qa-qc-checker.html
+git -C ../gh-pages-deploy add index.html visualizer.html qa-qc-checker.html
+git -C ../gh-pages-deploy diff --cached --quiet || git -C ../gh-pages-deploy commit -m "Redeploy calculator, visualizer, and qa-qc-checker from main"
 git -C ../gh-pages-deploy push origin gh-pages
 ```
 
@@ -131,6 +159,7 @@ After `git push origin gh-pages`:
 2. Depending on what was redeployed:
    - Calculator: `curl -s https://khnguyen88.github.io/SD-HH-calculator-vc-v1/ | head` should show the calculator's `<!DOCTYPE html>` markup, and a browser visit should land on the **Overview** tab.
    - Visualizer: `curl -s https://khnguyen88.github.io/SD-HH-calculator-vc-v1/visualizer.html | head` should show the visualizer's `<!DOCTYPE html>` markup, and a browser visit should render the empty visualizer with the topbar and sample-project loaders.
+   - QA/QC Checker: `curl -s https://khnguyen88.github.io/SD-HH-calculator-vc-v1/qa-qc-checker.html | head` should show the checker's `<!DOCTYPE html>` markup, and a browser visit should render the empty checker with the file-import and jurisdiction controls. Loading a sample file should produce findings; a page that loads but produces no findings usually means an inline script was truncated — check the browser console.
 
 If the Actions build is red or curl returns old content, wait 30s and re-check (CDN cache). If still stale, see Rollback.
 
@@ -155,4 +184,4 @@ git -C ../gh-pages-deploy push origin gh-pages
 
 ## Never Hand-Edit `gh-pages`
 
-`gh-pages`'s `index.html` and `visualizer.html` are build artifacts of `main`'s `drainage-calculator/storm-drain-design-calculator.html` and `visualizer/storm-drain-visualizer.html` respectively. Never edit them directly on `gh-pages` — any direct edit will be overwritten on the next redeploy and silently diverges the deployed site from `main`. To change what is deployed, edit the dev source on `main`, run the appropriate build script, then run the Redeploy procedure.
+`gh-pages`'s `index.html`, `visualizer.html`, and `qa-qc-checker.html` are build artifacts of `main`'s `drainage-calculator/storm-drain-design-calculator.html`, `visualizer/storm-drain-visualizer.html`, and `qa-qc-checker/qa-qc-checker.html` respectively. Never edit them directly on `gh-pages` — any direct edit will be overwritten on the next redeploy and silently diverges the deployed site from `main`. To change what is deployed, edit the dev source on `main`, run the appropriate build script, then run the Redeploy procedure.

@@ -1059,7 +1059,7 @@
   }
 
 
-  window.__calcEngine = {
+  var __engine = {
     setState, getState,
     // constants
     G, STRUCTURE_CATALOG, KB_COLUMN_FOR_TYPE,
@@ -1087,4 +1087,14 @@
     // intensity
     lookupIntensity, interpolatePL, computeRowIntensity,
   };
+
+  // Spec 8b Task 0: the QA/QC Checker recomputes values against this engine
+  // headlessly, so the module must load under Node as well as in a browser.
+  // Browser consumers are unchanged — they still read window.__calcEngine.
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = __engine;
+  }
+  if (typeof window !== "undefined") {
+    window.__calcEngine = __engine;
+  }
 })();
