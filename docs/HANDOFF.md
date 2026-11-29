@@ -1,6 +1,7 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after Task 8 and the 8b prerequisite were detailed.
+Last updated: 2026-11-29, after Task 8 and the 8b prerequisite were detailed
+and three merged worktrees + their branches were cleaned up.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -357,13 +358,18 @@ Violating any of these produces a broken deliverable, not a style complaint.
   generator too.** Related: that generator derives each dropdown's source
   range from `len(options)`, so a single-option list does not pull a trailing
   blank cell into the validation range.
-- **Background subagents have terminated silently in this environment.** On
+- **Background subagents can exhaust the usage quota and produce nothing.** On
   2026-11-29 three were dispatched in parallel to write plan detail; all three
-  ended having written zero bytes and created no files, with no error surfaced
-  to the dispatcher. **Verify a file actually exists on disk before reporting
-  subagent work as done** — `ls` the expected output path and check `git status`.
-  Note the `.output` files under the temp tasks directory are not a useful
-  progress signal: they read 0 bytes for both live and dead agents.
+  ran for ~17 minutes, used 30-40 tool calls each, and terminated with the
+  result `You're out of extra usage · resets Dec 3, 3am (America/New_York)` —
+  zero bytes written to disk, no file created, no error surfaced before the
+  completion notification arrived. **Verify a file actually exists on disk
+  before reporting subagent work as done** — `ls` the expected output path and
+  check `git status`. The `.output` files under the temp tasks directory are
+  not a useful progress signal: they read 0 bytes for both live and completed
+  agents. If you must dispatch in parallel near a usage limit, assume at least
+  one will burn through its budget without producing output and plan the
+  resume path accordingly.
 - **Known pre-existing breakage, left alone on purpose:**
   `visualizer/visualizer-tests/fixtures/generate-fixture.js` calls
   `buildWorkbook`, which no longer exists (removed in `0be534a`, replaced by
@@ -381,25 +387,42 @@ three merged branches with no worktree attached (`feature/spec3-three-shape`,
 `feature/spec8a-calc-engine`, `feature/spec8a-pre-test-repair`) were deleted
 with `git branch -d`, which refuses anything unmerged.
 
+Cleared on 2026-11-29:
+
+- The three remaining merged feature worktrees are gone, along with their
+  branches: `.worktrees/hgl-egl-visualizer`, `.worktrees/inlet-spacing` and
+  `.worktrees/spec3-three-shape` (which confusingly held
+  `feature/spec4-5-legacy-and-viz-tests`). All three were verified at zero
+  commits ahead of `main` before removal (`git log main..HEAD` empty for each),
+  and `git branch -d` was used — the safe form, which refuses an unmerged
+  branch. The only uncommitted content in any of them was a `.claude/settings.local.json`
+  and the usual 2-byte test drift in `template_wip_new.xlsx`, neither of which
+  was work.
+- `docs/template_golden_temp.xlsx` is removed. It was byte-identical to the
+  already-committed `docs/template-backups/2026-11-28-pre-path-A-migration/template_golden.xlsx`
+  and `.../template_golden_path_B.xlsx`, and no source file referenced it. The
+  handoff had read "someone's in-progress work" for several sessions; that was
+  wrong.
+
 Still open:
 
-- Three merged branches that each still have a worktree checked out, so a
-  branch delete would need the worktree removed first — a directory deletion,
-  which is a bigger step than it looks:
-  `feature/hgl-egl-visualizer` (`.worktrees/hgl-egl-visualizer`),
-  `feature/inlet-spacing` (`.worktrees/inlet-spacing`), and
-  `feature/spec4-5-legacy-and-viz-tests` (checked out, confusingly, at
-  `.worktrees/spec3-three-shape`).
-- Stale agent worktree `.claude/worktrees/agent-a7a70b057a0ebfee7` on branch
-  `worktree-agent-a7a70b057a0ebfee7`, left over from the 8a Task 2 mishap. Its
-  one commit (`9c7bacd`) is already an ancestor of `main`, so the worktree is
-  redundant — but it is **locked**, which signals deliberate intent, so it was
-  left alone.
-- Untracked scratch file `docs/template_golden_temp.xlsx`.
+- **Locked agent worktree `.claude/worktrees/agent-a7a70b057a0ebfee7`.** Its
+  one commit (`9c7bacd`) is already in `main`, so the worktree is redundant,
+  but it is **locked** — a deliberate signal to leave it. Removing it would be
+  `git worktree unlock` then `git worktree remove --force`, then
+  `git branch -d worktree-agent-a7a70b057a0ebfee7`. Safe to do if asked, but
+  the lock means it needs explicit authorization each time.
+- **`docs/template-analysis/pass_a.json` perpetually shows `M`.** It is a
+  tracked test-output artifact written by `test_extract.py:14` and its only
+  content is an embedded absolute path. Every test run flips that path between
+  whichever worktree ran it. Fix candidate (not authorized): rewrite the path
+  as relative to the repo root when the artifact is written, so running the
+  suite stops dirtying a tracked file. One-line change in `test_extract.py`,
+  plus re-commit the regenerated `pass_a.json` once.
 - **`docs/template_wip_new.xlsx` is modified in place by running the template
-  test suite** — `conftest.py` warns about SHA drift at session start because
-  of it. This matters when regenerating the golden: build from the *committed*
-  WIP bytes (`git show HEAD:docs/template_wip_new.xlsx`) or you will bake
-  test-run drift into a deployed artifact. The `a23d515` regeneration did
-  exactly that and verified the result differed from the previous golden by
-  exactly 2 cells.
+  test suite** — `conftest.py:3` says so outright, and `conftest.py` warns
+  about SHA drift at session start because of it. This matters when
+  regenerating the golden: build from the *committed* WIP bytes
+  (`git show HEAD:docs/template_wip_new.xlsx`) or you will bake test-run drift
+  into a deployed artifact. The `a23d515` regeneration did exactly that and
+  verified the result differed from the previous golden by exactly 2 cells.
