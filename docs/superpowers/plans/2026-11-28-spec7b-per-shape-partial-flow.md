@@ -418,7 +418,25 @@ git commit -m "feat(7b): closed-form partial-flow tables for elliptical and rect
 
 ## Remaining tasks
 
-Tasks 2–8 below are specified at the same granularity in the sections that follow. Execute them in order; each ends green and committed.
+**Detail status, read this before picking one up.** Only Tasks 1 and 8 are
+specified at executable granularity. Tasks 2–7 are **briefs, not plans** — they
+name the right files and carry the binding decisions, but nobody has written
+their step-by-step detail yet. Writing that detail is itself the next unit of
+work for those five tasks. Do not hand a brief to an implementer as though it
+were a plan.
+
+| Task | Detail | Where |
+|---|---|---|
+| 1 | **Executable** | this file, above |
+| 2–3 | brief only — needs writing | bullets below |
+| 4–5 | brief only — needs writing | bullets below |
+| 6–7 | brief only — needs writing | bullets below |
+| 8 | **Executable** | `2026-11-28-spec7b-task8-detail.md` |
+
+Task 8 is independent of Tasks 2–7 and needs only Task 1, so it can be executed
+at any point after Task 1 lands.
+
+Execute in order otherwise; each task ends green and committed.
 
 - **Task 2** — `add_data3_sheet(wb)` in `build_golden.py` + `test_data3_sheet.py`.
 - **Task 3** — `partialFlowMethod` toggle: append to `CONFIG_ROWS` with default **`per-shape-lookup`** and options `("per-shape-lookup", "equivalent-d")`, extend the hidden-column tuple to include `H`, derive the row number rather than hardcoding it. Note `add_config_sheet` now derives the dropdown range from `len(options)` (changed in `a23d515`), so a 2-option list needs nothing special. `Config!C6` must say `equivalent-d` exists only to reproduce a prior submittal.
@@ -428,4 +446,60 @@ Tasks 2–8 below are specified at the same granularity in the sections that fol
 - **Task 7** — Per-barrel division in `calcPipeRow`; cross-check a 2-barrel case against xlsx column T.
 - **Task 8** — `partialflow_comparison_report.md`, reporting **area/velocity delta and depth delta as separate line items** (see spec correction 4), and rectangular separately from elliptical (correction 5). The default is already settled — `per-shape-lookup` for every shape — so this report documents the size of the error rather than deciding anything. Do not average the categories into one gate.
 
-Full step-by-step detail for Tasks 2–8 is appended below as each is reached. **Task 1 is fully specified and independently committable — start there.**
+**Task 1 is fully specified and independently committable — start there.** Task 8's
+detail lives in `2026-11-28-spec7b-task8-detail.md`.
+
+---
+
+## Writing the missing detail for Tasks 2–7
+
+If you are picking this up cold, this is the highest-value next action, and it is
+a **plan-writing** job rather than an implementation one. Use
+`superpowers:writing-plans`. Task 1 above is the granularity and style target:
+numbered 2-to-5-minute checkbox steps, failing test first with its exact expected
+error message, then complete implementation code, then the passing run with its
+exact expected count, then an exact commit command. No placeholders, no "similar
+to Task N", no step that describes code without showing it.
+
+Three slices, each independently writable, and each needs specific questions
+answered against the **live code** rather than from this plan's prose:
+
+**Slice A — Tasks 2 and 3 (DATA3 sheet + Config toggle).** Read `build_golden.py`'s
+`add_config_sheet` and `CONFIG_ROWS`, and the existing `DATA2` sheet writer. Open
+questions a plan must settle explicitly: the DATA3 sheet layout (blocks stacked
+vertically or side by side; exact first/last cell of at least two blocks worked
+out concretely, since Task 4 formulas must address them); and **what the lookup
+key column is**, given that DATA2's existing key is non-monotonic above the
+discharge hump at `y/D ≈ 0.94` while `VLOOKUP` approximate-match requires
+ascending sort. State the choice and the reason; do not leave it to be
+re-derived. Also specify the additions to the existing Config citation-text
+assertions and to `test_config_offers_no_legacy_hgl_method` so the suite stays
+green with a 4th toggle present.
+
+**Slice B — Tasks 4 and 5 (SDC formula branch + comparison block).** Depends on
+Slice A's layout decision — write the layout contract down explicitly and
+reconcile before executing. Find where each of `BC`/`BE`/`BI`/`BJ`/`BK` is
+emitted in `build_golden.py` and cite real line numbers. **Verify the highest
+occupied SDC helper column before claiming a free one** — helpers already run up
+into the `BK` range. For the invalid `equivalent-d` + `rectangular` combination,
+find how this workbook already surfaces bad input in a cell and follow that
+precedent rather than inventing a convention. Note openpyxl does not evaluate
+formulas, so tests must assert formula *content*; be explicit about that limit.
+
+**Slice C — Tasks 6 and 7 (rectangular `pipeGeometry` + per-barrel division).**
+In `calc-engine.js`, not the dev HTML. **Grep for every consumer of
+`pipeGeometry`'s return value and list them** — a missing field that one consumer
+reads is a `TypeError`. Decide what happens to `manningFullFlow`, whose
+`R = (equivDiamIn/12)/4` is a circle-only identity: optional `R` parameter,
+sibling function, or bypass. State the tradeoff. Remember the closed-conduit
+full-flow wetted perimeter is `2B + 2H`, not the open-channel `B + 2y`. Any new
+export needs its name in **two** places — the engine's export object and the dev
+HTML destructure block. And state explicitly whether the change can move a value
+pinned in `tests/baseline/engine-baseline.json`; if it can, that is an isolated,
+separately-committed, justified step. **Never re-record the baseline to clear a
+failure.**
+
+A prior attempt to generate these three slices via parallel subagents on
+2026-11-29 produced nothing — all three terminated without writing output. If you
+retry that route, verify a file actually appeared on disk before reporting
+progress.

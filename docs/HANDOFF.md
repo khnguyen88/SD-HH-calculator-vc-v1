@@ -1,6 +1,6 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after the Spec 7b default-method decision was settled.
+Last updated: 2026-11-29, after Task 8 and the 8b prerequisite were detailed.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -131,18 +131,36 @@ levels — HEC-22, county standards, MDSHA, PGCo checklists, plus common-sense
 checks like "downstream invert must not sit above upstream invert". Produces a
 printable sheet and a standalone xlsx report.
 
-It was blocked on 8a and is now unblocked. **One known gap the plan does not
-cover:** `calc-engine.js` has no `typeof window !== "undefined"` guard and no
-`module.exports`, so `require()`-ing it in Node throws `ReferenceError: window
-is not defined`. If any part of 8b runs headless, add a dual-export guard at
-the bottom of the engine as its own first commit, and keep the browser path
-byte-identical in behavior.
+It was blocked on 8a and is now unblocked. **Start with the prerequisite, not
+with the 8b plan's Task 1:**
+`docs/superpowers/plans/2026-11-29-spec8b-task0-engine-dual-export.md`.
+`calc-engine.js` has no `typeof window` guard and no `module.exports`, so
+`require()`-ing it in Node throws `ReferenceError: window is not defined`, and
+8b recomputes values against that engine. That prerequisite turned out to be
+**much smaller than it reads** — `window` appears exactly once in the engine's
+1090 lines (`:1062`, the export assignment), confirmed by grepping the whole
+file for `window.` / `document.` / `globalThis`. So it is a one-line conditional
+export, and the other 8 steps are verification. Re-run that grep first: more
+than one hit means someone added a browser dependency and the premise is stale.
 
 ### Chain B: 7b → 7c
 
 **Spec 7b — per-shape partial flow + rectangular calc.** Spec at
 `docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`,
 plan at `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md`.
+
+**Detail status — check this before handing a task to anyone.** Only Tasks 1 and
+8 are specified at executable granularity. **Tasks 2–7 are briefs, not plans:**
+they name the right files and carry the binding decisions, but their
+step-by-step detail has not been written. Writing it is the next unit of work
+for those five, and the plan's closing section "Writing the missing detail for
+Tasks 2–7" breaks it into three independently-writable slices (2+3, 4+5, 6+7)
+and lists the specific questions each must settle against live code. That is a
+plan-writing job — use `superpowers:writing-plans`, not an implementer.
+
+Task 8's detail is at
+`docs/superpowers/plans/2026-11-28-spec7b-task8-detail.md`. It needs only Task 1,
+not Tasks 2–7, so it can be executed as soon as Task 1 lands.
 
 **Task 1 of that plan is fully specified, self-contained and verified** — the
 closed-form hydraulics module plus its 7 tests. Its math was checked
@@ -339,6 +357,13 @@ Violating any of these produces a broken deliverable, not a style complaint.
   generator too.** Related: that generator derives each dropdown's source
   range from `len(options)`, so a single-option list does not pull a trailing
   blank cell into the validation range.
+- **Background subagents have terminated silently in this environment.** On
+  2026-11-29 three were dispatched in parallel to write plan detail; all three
+  ended having written zero bytes and created no files, with no error surfaced
+  to the dispatcher. **Verify a file actually exists on disk before reporting
+  subagent work as done** — `ls` the expected output path and check `git status`.
+  Note the `.output` files under the temp tasks directory are not a useful
+  progress signal: they read 0 bytes for both live and dead agents.
 - **Known pre-existing breakage, left alone on purpose:**
   `visualizer/visualizer-tests/fixtures/generate-fixture.js` calls
   `buildWorkbook`, which no longer exists (removed in `0be534a`, replaced by
