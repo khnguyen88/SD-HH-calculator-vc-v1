@@ -2,11 +2,12 @@
   "name": "storm-drain-tests",
   "type": "module",
   "scripts": {
-    "test": "node --test run-tests.mjs engine-characterization.mjs ui-smoke.mjs engine-node-require.test.mjs",
+    "test": "node --test run-tests.mjs engine-characterization.mjs ui-smoke.mjs engine-node-require.test.mjs engine-rect-geometry.test.mjs",
     "test:unit": "node --test run-tests.mjs",
     "test:characterize": "node --test engine-characterization.mjs",
     "test:ui": "node --test ui-smoke.mjs",
     "test:node-require": "node --test engine-node-require.test.mjs",
+    "test:rect-geometry": "node --test engine-rect-geometry.test.mjs",
     "record-baseline": "node engine-characterization.mjs --record"
   },
   "dependencies": {
