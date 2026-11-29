@@ -1,6 +1,6 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-28, end of Spec 8a.
+Last updated: 2026-11-28, after Spec 8a merged, pushed and deployed.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -10,8 +10,10 @@ If you are an agent picking this up: read this file, then `CLAUDE.md`, then
 
 ## 1. Where things stand
 
-Spec 8a (calculation-engine extraction) is **code-complete and green**, sitting
-on branch `feature/spec8a-calc-engine`, 9 commits ahead of `main`, not merged.
+Spec 8a (calculation-engine extraction) is **done, merged, pushed and live**.
+It came onto `main` as merge commit `bff672e` (`--no-ff`, no squash), and
+`main` is now at `a23d515` and matches `origin/main`. The live site was
+redeployed from it (`gh-pages` `d97a6b5`).
 
 The engine — ~980 lines of hydrology, geometry, Manning's, TR-55, HGL and
 intensity code — now lives in `drainage-calculator/lib/calc-engine.js` and is
@@ -34,6 +36,14 @@ accident:
 - Both build scripts replace a `<!-- CALC_ENGINE_PLACEHOLDER -->` marker plus
   `<script src>` pair with the engine source. The built files contain zero
   `<script src=` and work offline from a double-click.
+
+One follow-up shipped alongside it (`a23d515`): the golden template's `Config`
+sheet no longer offers the `hglMethod` option `"legacy both-end crown floor"`.
+Spec 6 deleted that method from the app back in `898504d`, but the dropdown
+kept offering it, so a user could select a value the calculator silently
+ignored on import. `Config!B5` and the `hglMethod` named range are retained —
+the Spec 3 import contract reads B5. The dropdown's source range now derives
+from the option count rather than being hardcoded to two rows.
 
 Everything else in the backlog is unstarted.
 
@@ -58,16 +68,12 @@ These need a human. Nothing below is blocked on anything else.
 - [ ] **Manual browser walk of the visualizer.** Double-click
       `visualizer/storm-drain-visualizer.html`. Load a built-in sample, then
       import the xlsx you exported above. Confirm the profile draws.
-- [ ] **Decide how Spec 8a merges.** Recommended:
-      `git checkout main && git merge --no-ff feature/spec8a-calc-engine`.
-      No squash — the 9 commits document a deliberately-red intermediate step
-      and are worth keeping legible.
-- [ ] **Decide about pushing.** `main` is 13 commits ahead of `origin/main`
-      and nothing has been pushed. Separately, `gh-pages` has not been
-      redeployed since Spec 7 Path A, so the live site predates Specs 7b/8a.
-      Deploy runbook: `docs/deployment-runbook.md`. Use the existing worktree
-      at `../gh-pages-deploy` — do not create another.
-- [ ] **Review the new Spec 7b plan, specifically its one scope decision.**
+- [x] **Merge Spec 8a.** Done — `bff672e`, `--no-ff`, no squash.
+- [x] **Push and deploy.** Done. `main` → `origin/main` at `a23d515`;
+      `gh-pages` → `d97a6b5`. Live at
+      https://khnguyen88.github.io/SD-HH-calculator-vc-v1/ — a hard refresh
+      may be needed, GitHub Pages caches aggressively.
+- [ ] **Review the Spec 7b plan's two scope decisions.**
       `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md` now
       exists. It takes the fallback the 7b spec itself recommends in its closing
       "Open question": **generate the partial-flow tables from closed-form
@@ -77,6 +83,29 @@ These need a human. Nothing below is blocked on anything else.
       deliverable is preserved; only the provenance of the numbers changes.
       Confirm you are happy with computed rather than chart-read values before
       anyone starts Task 1.
+
+      The second decision is the **default partial-flow method**, and the spec's
+      own test for it was wrong. The spec says to average the delta between
+      equivalent-D and per-shape and keep equivalent-D if that average is
+      ≤ 2%. Measured closed-form over all 16 `TABLE46` elliptical sizes at
+      Q = 50% and 75% of full capacity:
+
+      | Quantity | mean abs. delta | worst |
+      |---|---|---|
+      | Flow area / velocity | 1.2–1.4% | 4.0% |
+      | **Reported depth (y, d/D)** | **+22% to +31%** | **+30.7%** |
+
+      Averaging the two together passes the 2% gate while depth is wrong by a
+      quarter. The cause is structural: the equivalent diameter exceeds the
+      pipe's actual rise, so depth has nowhere correct to land — a 23×14
+      elliptical resolves to `D_eq` = 18″, and at half capacity the true depth
+      is 7.00″ against the equivalent-D path's 9.00″. So **per-shape is
+      required for anything depth-dependent** (reported `y`, `d/D`, freeboard,
+      and the HGL walk that consumes depth); equivalent-D stays available as a
+      toggle because it is fine for capacity and velocity. Rectangular is worse
+      again and differently: its area grows linearly with depth where a
+      circle's does not, so no single tolerance describes it. This is written
+      into the plan as spec correction 4 — do not re-derive the gate.
 - [ ] **Optional: finish the Impeccable plugin install.** The marketplace was
       added (`/plugin marketplace add pbakaus/impeccable` succeeded) but the
       plugin itself is not installed: `/plugin` → Discover → Impeccable.
@@ -143,11 +172,17 @@ and the xlsx export. Needs 7b's math to exist first.
 intend them to, you broke something.**
 
 ```bash
-# From the repo root.
-cd tests && npm test                    # => 107 pass / 0 fail
-cd visualizer/visualizer-tests && npm test   # => 133 pass / 0 fail
-python -m pytest                        # => 87 passed / 5 skipped
+# Each line from the repo root; each suite must be run from its own directory.
+cd tests && npm test                          # => 107 pass / 0 fail
+cd visualizer/visualizer-tests && npm test    # => 133 pass / 0 fail
+cd docs/template-analysis && python -m pytest  # => 88 passed / 5 skipped
 ```
+
+The pytest run emits a `WIP SHA drift at session start` warning. That is
+expected and pre-existing: the Spec-1 fixtures rewrite
+`docs/template_wip_new.xlsx` in place, so the file is dirty in git after any
+test run. Do not "fix" it by re-pinning the SHA, and do not commit that file
+as a side effect of running tests.
 
 Breakdown of the 107:
 
@@ -309,14 +344,30 @@ Violating any of these produces a broken deliverable, not a style complaint.
 
 None of this is authorized. Ask before doing any of it.
 
-- 13 unpushed commits on `main`, plus the 9 on `feature/spec8a-calc-engine`.
-- `gh-pages` predates Specs 7b and 8a.
-- Stale merged branch `feature/spec8a-pre-test-repair`.
+Cleared on 2026-11-28: `main` is pushed, `gh-pages` is redeployed, and the
+three merged branches with no worktree attached (`feature/spec3-three-shape`,
+`feature/spec8a-calc-engine`, `feature/spec8a-pre-test-repair`) were deleted
+with `git branch -d`, which refuses anything unmerged.
+
+Still open:
+
+- Three merged branches that each still have a worktree checked out, so a
+  branch delete would need the worktree removed first — a directory deletion,
+  which is a bigger step than it looks:
+  `feature/hgl-egl-visualizer` (`.worktrees/hgl-egl-visualizer`),
+  `feature/inlet-spacing` (`.worktrees/inlet-spacing`), and
+  `feature/spec4-5-legacy-and-viz-tests` (checked out, confusingly, at
+  `.worktrees/spec3-three-shape`).
 - Stale agent worktree `.claude/worktrees/agent-a7a70b057a0ebfee7` on branch
   `worktree-agent-a7a70b057a0ebfee7`, left over from the 8a Task 2 mishap. Its
-  one commit (`9c7bacd`) is already an ancestor of the feature branch, so the
-  worktree is redundant — but it was locked and is not mine to remove.
-- Several other old feature branches: `feature/hgl-egl-visualizer`,
-  `feature/inlet-spacing`, `feature/spec3-three-shape`,
-  `feature/spec4-5-legacy-and-viz-tests`.
+  one commit (`9c7bacd`) is already an ancestor of `main`, so the worktree is
+  redundant — but it is **locked**, which signals deliberate intent, so it was
+  left alone.
 - Untracked scratch file `docs/template_golden_temp.xlsx`.
+- **`docs/template_wip_new.xlsx` is modified in place by running the template
+  test suite** — `conftest.py` warns about SHA drift at session start because
+  of it. This matters when regenerating the golden: build from the *committed*
+  WIP bytes (`git show HEAD:docs/template_wip_new.xlsx`) or you will bake
+  test-run drift into a deployed artifact. The `a23d515` regeneration did
+  exactly that and verified the result differed from the previous golden by
+  exactly 2 cells.
