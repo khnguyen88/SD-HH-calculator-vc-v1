@@ -608,7 +608,119 @@ details.cat > summary .tally{
 
   el("btnPrint").addEventListener("click", printReport);
 
+  /* ---- standalone xlsx report -------------------------------------
+     A brand-new workbook is built with aoa_to_sheet. The imported
+     workbook is never touched — risk 5's read-only guarantee. The
+     builder ignores any argument passed to it on purpose: a signature
+     that can't receive the source workbook can't accidentally write
+     into it. bookSST:true is mandated by calculator spec §B.1 for
+     every xlsx this project writes. */
+  const WRITE_OPTS = { bookType: "xlsx", bookSST: true, type: "array" };
+
+  const FINDING_HEADER = ["Rule", "Result", "Category", "Target Kind", "Target",
+                          "Title", "Detail", "Expected", "Actual", "Citation"];
+
+  // Report-local category labels. The on-screen CATEGORIES tuple's
+  // right-hand labels are loud all-caps panel titles ("GEOMETRY &
+  // PHYSICS"); the xlsx Summary wants short, tidy row headers.
+  const REPORT_CATEGORIES = [
+    ["geometry",  "Geometry"],
+    ["hydraulic", "Hydraulics"],
+    ["recompute", "Recompute"],
+    ["checklist", "Checklist"],
+    ["integrity", "Integrity"],
+  ];
+
+  function citeCell(c){
+    if(!c) return "—";
+    const sec = (c.section && c.section !== "—") ? " " + c.section : "";
+    return (c.source || "—") + sec;
+  }
+
+  function buildReportWorkbook(){
+    if(!lastRun) throw new Error("Nothing to export — run a check first.");
+    const run = lastRun;
+    const m = run.meta;
+
+    const rows = [...run.findings].sort((a, b) => {
+      if(a.ruleId !== b.ruleId) return a.ruleId < b.ruleId ? -1 : 1;
+      const ta = (a.target && a.target.id) || "", tb = (b.target && b.target.id) || "";
+      return ta < tb ? -1 : ta > tb ? 1 : 0;
+    });
+
+    const aoa = [FINDING_HEADER.slice()];
+    for(const f of rows){
+      aoa.push([f.ruleId, SEV_LABEL[f.severity], f.category,
+                (f.target && f.target.kind) || "", (f.target && f.target.id) || "",
+                f.title, f.detail, f.expected, f.actual, citeCell(f.citation)]);
+    }
+    const findings = XLSX.utils.aoa_to_sheet(aoa);
+    findings["!cols"] = [{ wch: 9 }, { wch: 7 }, { wch: 12 }, { wch: 10 }, { wch: 14 },
+                         { wch: 34 }, { wch: 52 }, { wch: 16 }, { wch: 16 }, { wch: 44 }];
+    findings["!autofilter"] = {
+      ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 },
+                                     e: { r: aoa.length - 1, c: FINDING_HEADER.length - 1 } })
+    };
+
+    const tally = {};
+    for(const [key] of REPORT_CATEGORIES) tally[key] = { fail: 0, warn: 0, info: 0, pass: 0 };
+    const totals = { fail: 0, warn: 0, info: 0, pass: 0 };
+    for(const f of run.findings){
+      if(tally[f.category]) tally[f.category][f.severity]++;
+      if(totals[f.severity] != null) totals[f.severity]++;
+    }
+
+    // Header block matches the printed sheet exactly (layout spec §4,
+    // cross-breakpoint invariant 4: catalog version + reviewed file +
+    // overlay + timestamp always ride together).
+    const sum = [
+      ["Storm Drain QA/QC Review"],
+      [],
+      ["File", m.fileName],
+      ["Reviewed", m.timestamp],
+      ["Template shape", m.shape],
+      ["Contract version", m.contractVersion],
+      ["Checklist overlay", m.overlay],
+      ["Rule catalog", m.catalogVersion],
+      [],
+      ["Category", "Fail", "Warn", "Not evaluated", "Pass"],
+    ];
+    for(const [key, label] of REPORT_CATEGORIES){
+      const t = tally[key];
+      sum.push([label, t.fail, t.warn, t.info, t.pass]);
+    }
+    sum.push(["Total", totals.fail, totals.warn, totals.info, totals.pass]);
+    const summary = XLSX.utils.aoa_to_sheet(sum);
+    summary["!cols"] = [{ wch: 22 }, { wch: 7 }, { wch: 7 }, { wch: 15 }, { wch: 7 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, findings, "Findings");
+    XLSX.utils.book_append_sheet(wb, summary, "Summary");
+    return wb;
+  }
+
+  function getWriteOptions(){ return Object.assign({}, WRITE_OPTS); }
+
+  function exportReport(){
+    const wb = buildReportWorkbook();
+    const run = lastRun;
+    const base = String(run.meta.fileName || "review").replace(/\.[^.]+$/, "");
+    const stamp = new Date().toISOString().slice(0, 10);
+    const out = XLSX.write(wb, WRITE_OPTS);
+    const blob = new Blob([out], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = base + "-qaqc-" + stamp + ".xlsx";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  el("btnExport").addEventListener("click", exportReport);
+
   window.__qaqcShell = { check, render, buildPrintSheet,
+                         buildReportWorkbook, getWriteOptions,
                          getLastRun: () => lastRun };
 })();
 </script>
