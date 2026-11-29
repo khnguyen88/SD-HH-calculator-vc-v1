@@ -139,6 +139,79 @@ def test_config_citation_cells_populated(config_wb):
         )
 
 
+def test_config_offers_partial_flow_method(config_wb):
+    """Spec 7b Slice A: a fourth toggle on Config!B6 selects between
+    per-shape-lookup (default) and equivalent-d. The default must be
+    per-shape-lookup per spec corrections 4 and 5."""
+    ws = config_wb["Config"]
+    assert ws["A6"].value == "partialFlowMethod", (
+        f"expected row-6 label 'partialFlowMethod', got {ws['A6'].value!r}"
+    )
+    assert ws["B6"].value == "per-shape-lookup", (
+        f"default must be 'per-shape-lookup', got {ws['B6'].value!r}. "
+        "Equivalent-D depth error is 22-31% high (spec correction 4); the "
+        "default is settled."
+    )
+
+
+def test_config_partial_flow_method_helper_column_is_h(config_wb):
+    """Helper columns follow `5 + (row_idx - 3)`; row 6 → col 8 = H.
+    Both options must land in H3, H4; the hide list must include H."""
+    ws = config_wb["Config"]
+    assert ws["H3"].value == "per-shape-lookup"
+    assert ws["H4"].value == "equivalent-d"
+    assert ws["H5"].value in (None, ""), "only two options expected"
+    assert ws.column_dimensions["H"].hidden is True, (
+        "column H must be hidden alongside E/F/G"
+    )
+
+
+def test_config_partial_flow_method_dropdown_range(config_wb):
+    """Dropdown must address exactly its two helper cells, not a trailing
+    blank — this is the same bug test_config_offers_no_legacy_hgl_method
+    guards for hglMethod."""
+    ws = config_wb["Config"]
+    pf_dvs = [
+        dv for dv in ws.data_validations.dataValidation
+        if dv.type == "list" and any(str(r).strip() == "B6" for r in dv.sqref.ranges)
+    ]
+    assert len(pf_dvs) == 1, f"expected exactly one list DV on B6, got {len(pf_dvs)}"
+    assert pf_dvs[0].formula1 == "=$H$3:$H$4", (
+        f"partialFlowMethod dropdown range should be =$H$3:$H$4, got "
+        f"{pf_dvs[0].formula1!r}"
+    )
+
+
+def test_config_partial_flow_method_named_range(config_wb):
+    """Spec 3 import contract reads values via the toggle's named range.
+    Without it, the calculator would have to pin Config!B6 directly."""
+    assert "partialFlowMethod" in config_wb.defined_names
+    nr = config_wb.defined_names["partialFlowMethod"]
+    assert "Config!$B$6" in nr.attr_text, (
+        f"partialFlowMethod named range should point at Config!$B$6, got "
+        f"{nr.attr_text!r}"
+    )
+
+
+def test_config_partial_flow_method_citation_mentions_legacy_reproduction(config_wb):
+    """Config!C6 must state equivalent-d exists only to reproduce prior
+    submittals — so a reviewer can tell at a glance the two options are
+    not equivalent options, one is a legacy footgun."""
+    ws = config_wb["Config"]
+    text = ws["C6"].value or ""
+    low = text.lower()
+    assert "per-shape-lookup" in low or "per-shape" in low, (
+        "citation must name per-shape-lookup"
+    )
+    assert "equivalent-d" in low or "equivalent d" in low, (
+        "citation must name equivalent-d"
+    )
+    assert "reproduc" in low or "legacy" in low or "prior" in low, (
+        f"citation must say equivalent-d exists only to reproduce a prior "
+        f"submittal; got: {text!r}"
+    )
+
+
 def test_config_offers_no_legacy_hgl_method(config_wb):
     """Spec 6 deleted the legacy both-end crown floor method from the app, but
     the Config dropdown kept offering it — a value the calculator silently

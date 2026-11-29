@@ -71,6 +71,12 @@ CONFIG_ROWS = (
      "HTML calculator toggle landed 2026-11-09; Spec 6 (commit 898504d) removed the "
      "legacy both-end crown floor method, so HEC-22 is now the only value. The cell and "
      "its named range are retained because the Spec 3 import contract reads Config!B5."),
+    ("partialFlowMethod",       "per-shape-lookup",                   ("per-shape-lookup", "equivalent-d"),
+     "Spec 7b: per-shape-lookup is the default and the only defensible choice for "
+     "anything depth-dependent (reported y, d/D, freeboard, the HGL walk that consumes "
+     "depth). equivalent-d overstates elliptical depth by 22-31% and understates "
+     "rectangular area by 22-25% — it exists only to reproduce output from a prior "
+     "submittal and must not be selected for new design work."),
 )
 
 
@@ -80,7 +86,7 @@ def add_config_sheet(wb):
     if CONFIG_SHEET_NAME in wb.sheetnames:
         del wb[CONFIG_SHEET_NAME]
     # Also drop any stale defined names so we don't double-register.
-    for name in ("junctionAngleRule", "hglCrownCeilingRule", "hglMethod"):
+    for name in ("junctionAngleRule", "hglCrownCeilingRule", "hglMethod", "partialFlowMethod"):
         if name in wb.defined_names:
             del wb.defined_names[name]
 
@@ -143,8 +149,11 @@ def add_config_sheet(wb):
             attr_text=f"{CONFIG_SHEET_NAME}!$B${row_idx}",
         )
 
-    # Hide helper columns E-G.
-    for col_letter in ("E", "F", "G"):
+    # Hide helper columns E-G-H (one per toggle; count derived from
+    # CONFIG_ROWS so adding a fifth toggle in the future adds I without
+    # a separate edit here).
+    for i in range(len(CONFIG_ROWS)):
+        col_letter = openpyxl.utils.get_column_letter(5 + i)  # E=5, F=6, G=7, H=8, ...
         ws.column_dimensions[col_letter].hidden = True
 
     # Column widths.
