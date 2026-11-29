@@ -1006,6 +1006,58 @@
       ? "Conservative (crown-pinned HGL)" : "HEC-22 (standard)";
   }
 
+  // ====== SECTION: Hydrology / Rational Method ======
+  // parseNoaaResponse (which parses the NOAA PFDS HTTP response body) stays in
+  // the calculator — it is I/O, not computation.
+  function interpolatePL(tc, breakpoints) {
+    if (!breakpoints || breakpoints.length === 0) return 0;
+    if (tc <= breakpoints[0][0]) return breakpoints[0][1];
+    for (let j = 1; j < breakpoints.length; j++) {
+      const [t0, i0] = breakpoints[j-1];
+      const [t1, i1] = breakpoints[j];
+      if (tc <= t1) return i0 + (i1-i0)*((tc-t0)/(t1-t0));
+    }
+    return breakpoints[breakpoints.length-1][1];
+  }
+
+  function lookupIntensity(tc, source, storm, county, customNoaa, fetchedNoaa) {
+    if (source === "noaa") {
+      if (county === "Fetched" && fetchedNoaa && fetchedNoaa[storm]) {
+        const pts = [5,10,15,30,60,120,180,360,720,1440].map(d => [d, fetchedNoaa[storm][d]]).filter(([,v]) => isFinite(v));
+        return interpolatePL(tc, pts);
+      }
+      if (county === "Custom") {
+        const pts = [[5,customNoaa[5]],[10,customNoaa[10]],[15,customNoaa[15]],[30,customNoaa[30]],[60,customNoaa[60]]]
+          .filter(([,v]) => v !== "" && v != null && isFinite(Number(v)))
+          .map(([t,v]) => [t, Number(v)]);
+        return interpolatePL(tc, pts);
+      }
+      const entry = NOAA_ATLAS14[county];
+      if (!entry) return 0;
+      const stormData = entry[storm] || entry["10yr"];
+      const pts = [5,10,15,30,60].map(d => [d, stormData[d]]);
+      return interpolatePL(tc, pts);
+    }
+    if (source === "moco") {
+      const curve = MOCO_INTENSITY[storm] || MOCO_INTENSITY["10yr"];
+      return interpolatePL(tc, curve);
+    }
+    // default: "mdsha"
+    const curve = MDSHA_INTENSITY[storm] || MDSHA_INTENSITY["10yr"];
+    return interpolatePL(tc, curve);
+  }
+
+  // The intensity this row would use (for converting carried bypass CA to Q)
+  function computeRowIntensity(row, settings) {
+    const tc = Number(row.tc);
+    const rf = state.rainfall;
+    const iComputed = (isFinite(tc) && tc > 0)
+      ? lookupIntensity(tc, rf.rainfallSource, rf.inletStorm, rf.county, rf.customNoaa || {}, rf.fetchedNoaa || null)
+      : 0;
+    return (row.iOverride !== "" && row.iOverride != null && isFinite(Number(row.iOverride)))
+      ? Number(row.iOverride) : iComputed;
+  }
+
 
   window.__calcEngine = {
     setState, getState,
@@ -1032,5 +1084,7 @@
     tr55TravelTime, tr55ChannelVelocity, tr55DefaultSegment,
     // HGL
     hglMethodFromLabel, hglMethodLabel,
+    // intensity
+    lookupIntensity, interpolatePL, computeRowIntensity,
   };
 })();
