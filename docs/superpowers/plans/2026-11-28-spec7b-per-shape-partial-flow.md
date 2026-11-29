@@ -10,9 +10,9 @@
 
 ---
 
-## Read this before starting: three spec corrections
+## Read this before starting: four spec corrections
 
-The spec (`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`) is sound on intent and wrong on three specifics. Verified against the live code on 2026-11-28.
+The spec (`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`) is sound on intent and wrong on four specifics. Verified against the live code on 2026-11-28.
 
 **1. The source PDFs do not contain the charts the spec wants digitized.** The spec's Phase A Tasks 1–2 say to digitize HDS-5 Chart 24 (elliptical) and Chart 10 (rectangular) from `docs/hif24006.pdf`. That file is **HEC-22 4th edition, not HDS-5**, and `docs/hif24006-hec22_v4.pdf` is a byte-identical duplicate of it. A full text scan of all 313 pages found:
 
@@ -36,6 +36,20 @@ Page 172 discusses shape selection qualitatively (Table 9.1 Manning's *n*, Table
 - Consequently the spec's "comparison block on `Config!E8:J20`" would **land on top of the hidden helper columns**. This plan puts the comparison block at **`Config!J3:O20`** instead, clear of helpers with room for a 5th toggle.
 
 **3. Do not hardcode row 6 either.** Derive it, so a future 5th toggle cannot silently break the formulas. See Task 4 Step 3.
+
+**4. The spec's default-method decision criterion measures the wrong quantity.** The spec (and Task 8 as originally worded) says to average the delta between methods and keep `equivalent-d` as the default if that average is <= 2%. That test was run ahead of time, closed-form, over all 16 ASCE elliptical sizes in `TABLE46`, at Q = 50% and Q = 75% of full capacity:
+
+| Quantity compared | mean abs. delta | worst case |
+|---|---|---|
+| Flow area / velocity, Q = 50% full | 1.4% | 4.0% |
+| Flow area / velocity, Q = 75% full | 1.2% | 2.9% |
+| **Reported flow depth (y, and hence d/D)** | **+22% to +31%** | **+30.7%** |
+
+Averaging over *all* outputs hides this: area agrees to about 1%, so a blended average passes the 2% gate while depth is wrong by a quarter. The cause is structural, not numerical — the equivalent diameter exceeds the actual rise, so depth has nowhere correct to land. A 23x14 elliptical pipe resolves to `D_eq = 18"`; at half capacity the true depth is 7.00" while the equivalent-D path reports 9.00". That is taller than the pipe's own rise would ever permit as a fraction.
+
+**Therefore Task 8 must report area/velocity delta and depth delta as separate line items, and the decision is already made: `per-shape-lookup` is required for any output that depends on depth** (reported `y`, `d/D`, freeboard checks, and the HGL walk that consumes depth). Equivalent-D remains acceptable for capacity and velocity, which is why it stays available as a toggle rather than being deleted. Do not re-derive the gate; do not average the two categories together.
+
+Rectangular is the weaker case still, and for a different reason: a rectangle's flow area grows **linearly** with depth, a circle's does not. The disagreement there is a difference in character, not just magnitude, so no single-number tolerance describes it. Report it qualitatively.
 
 ### Unrelated finding — report, do not fix here
 
@@ -208,10 +222,29 @@ import csv
 import math
 import os
 
-ASCE_ELLIPTICAL_SIZES = (
-    (23, 14), (29, 18), (34, 22), (38, 26), (44, 30), (50, 34),
-    (57, 38), (62, 42), (68, 46), (76, 50), (83, 54), (90, 58),
-    (97, 62), (106, 68), (113, 72), (121, 77),
+# (span, rise, equivalent circular diameter) per MDSHA Table 4-6.
+#
+# Taken from TABLE46 in drainage-calculator/lib/calc-engine.js, which is what
+# the app actually resolves an elliptical pipe against. Do NOT use the size
+# list in the Spec 7b design doc: its rises step uniformly by 4 inches
+# (14, 18, 22, 26, 30, ...), which is not a real ASCE size series. Table 4-6's
+# rises are 14, 19, 22, 24, 27, 29, ... and a DATA3 block keyed on the design
+# doc's sizes would never match a pipe a user can actually enter.
+ASCE_ELLIPTICAL_SIZES = tuple(
+    (span, rise) for span, rise, _deq in (
+        (23, 14, 18), (30, 19, 24), (34, 22, 27), (38, 24, 30),
+        (42, 27, 33), (45, 29, 36), (53, 34, 42), (60, 38, 48),
+        (68, 43, 54), (76, 48, 60), (83, 53, 66), (91, 58, 72),
+        (98, 63, 78), (106, 68, 84), (113, 72, 90), (121, 77, 96),
+    )
+)
+
+# Same series, retaining the equivalent diameter, for the Task 8 comparison.
+TABLE46_WITH_EQUIV_D = (
+    (23, 14, 18), (30, 19, 24), (34, 22, 27), (38, 24, 30),
+    (42, 27, 33), (45, 29, 36), (53, 34, 42), (60, 38, 48),
+    (68, 43, 54), (76, 48, 60), (83, 53, 66), (91, 58, 72),
+    (98, 63, 78), (106, 68, 84), (113, 72, 90), (121, 77, 96),
 )
 
 # Width:height ratios for box/rectangular conduit.
@@ -365,6 +398,6 @@ Tasks 2–8 below are specified at the same granularity in the sections that fol
 - **Task 5** — Comparison block at `Config!J3:O20` (**not** `E8:J20` — that collides with the hidden helpers).
 - **Task 6** — Rectangular branch in `pipeGeometry` **in `calc-engine.js`**, not the dev HTML.
 - **Task 7** — Per-barrel division in `calcPipeRow`; cross-check a 2-barrel case against xlsx column T.
-- **Task 8** — `partialflow_comparison_report.md` and the default-method decision: average delta <= 2% keeps `equivalent-d` as default, > 5% flips the default to `per-shape-lookup`.
+- **Task 8** — `partialflow_comparison_report.md`, reporting **area/velocity delta and depth delta as separate line items** (see spec correction 4). The default-method decision is already settled: `per-shape-lookup` for depth-dependent outputs, `equivalent-d` retained as a toggle for capacity/velocity. Do not average the two categories into one gate.
 
 Full step-by-step detail for Tasks 2–8 is appended below as each is reached. **Task 1 is fully specified and independently committable — start there.**
