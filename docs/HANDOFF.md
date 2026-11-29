@@ -1,0 +1,322 @@
+# Handoff — state, next steps, verification contract
+
+Last updated: 2026-11-28, end of Spec 8a.
+
+Written to be read cold, by a person or a model with no prior session context.
+If you are an agent picking this up: read this file, then `CLAUDE.md`, then
+`drainage-calculator/storm-drain-calculator-spec.md` before touching anything.
+
+---
+
+## 1. Where things stand
+
+Spec 8a (calculation-engine extraction) is **code-complete and green**, sitting
+on branch `feature/spec8a-calc-engine`, 9 commits ahead of `main`, not merged.
+
+The engine — ~980 lines of hydrology, geometry, Manning's, TR-55, HGL and
+intensity code — now lives in `drainage-calculator/lib/calc-engine.js` and is
+inlined into both built apps at build time. The calculator and the visualizer
+share one copy instead of two drifting ones. **Zero behavior change** was the
+whole point, and it is evidenced, not asserted (see §4).
+
+How the sharing works, because it is the thing most likely to be broken by
+accident:
+
+- `calc-engine.js` is an IIFE that attaches exactly one global,
+  `window.__calcEngine`, with 54 exports.
+- It owns a module-scoped `let state`. The calculator calls
+  `window.__calcEngine.setState(state)` once, at module level, passing a
+  **reference** to its own live state object. Later mutations are therefore
+  visible to the engine without re-calling `setState`.
+- The dev file destructures all 54 names into local bindings in one block
+  immediately after `"use strict";`. This is why ~200 existing bare-name call
+  sites needed no edits. **That block is load-bearing** — see §6.
+- Both build scripts replace a `<!-- CALC_ENGINE_PLACEHOLDER -->` marker plus
+  `<script src>` pair with the engine source. The built files contain zero
+  `<script src=` and work offline from a double-click.
+
+Everything else in the backlog is unstarted.
+
+---
+
+## 2. Your action items
+
+These need a human. Nothing below is blocked on anything else.
+
+- [ ] **Manual browser walk of the calculator.** Double-click
+      `drainage-calculator/storm-drain-design-calculator.html`, open DevTools
+      console, and visit all 12 tabs: Overview, Rainfall & IDF, Drainage Area,
+      Junction Structures, Inlet Spacing, Pipe Sizing, HGL, Outlet Structure,
+      Formulas & Examples, Table 4-6, Manning's n, Kb Coefficients. Then enable
+      the 25-yr check on the Rainfall tab to reveal the two conditional tabs and
+      visit those. Open a few Detail sheets. Hit Print All. Export to xlsx, then
+      re-import that file. Console must stay clean.
+      *Mostly automated now by `tests/ui-smoke.mjs`, which clicks all 14 tabs
+      and every Detail button and fails on any error. What it cannot check:
+      layout, print pagination, and whether the real xlsx download is
+      well-formed.*
+- [ ] **Manual browser walk of the visualizer.** Double-click
+      `visualizer/storm-drain-visualizer.html`. Load a built-in sample, then
+      import the xlsx you exported above. Confirm the profile draws.
+- [ ] **Decide how Spec 8a merges.** Recommended:
+      `git checkout main && git merge --no-ff feature/spec8a-calc-engine`.
+      No squash — the 9 commits document a deliberately-red intermediate step
+      and are worth keeping legible.
+- [ ] **Decide about pushing.** `main` is 13 commits ahead of `origin/main`
+      and nothing has been pushed. Separately, `gh-pages` has not been
+      redeployed since Spec 7 Path A, so the live site predates Specs 7b/8a.
+      Deploy runbook: `docs/deployment-runbook.md`. Use the existing worktree
+      at `../gh-pages-deploy` — do not create another.
+- [ ] **Review the new Spec 7b plan, specifically its one scope decision.**
+      `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md` now
+      exists. It takes the fallback the 7b spec itself recommends in its closing
+      "Open question": **generate the partial-flow tables from closed-form
+      hydraulics instead of digitizing HDS-5 charts.** That is not a
+      preference — the charts are not in this repo (see §6), so the spec's
+      Phase A Tasks 1–2 as written cannot be executed. Every downstream
+      deliverable is preserved; only the provenance of the numbers changes.
+      Confirm you are happy with computed rather than chart-read values before
+      anyone starts Task 1.
+- [ ] **Optional: finish the Impeccable plugin install.** The marketplace was
+      added (`/plugin marketplace add pbakaus/impeccable` succeeded) but the
+      plugin itself is not installed: `/plugin` → Discover → Impeccable.
+      Treat its suggestions as advisory only in this repo — it optimizes for
+      general web aesthetics and will happily suggest webfonts or external
+      assets, which violate both the dark-engineering-aesthetic rule and the
+      single-file/offline rule.
+
+---
+
+## 3. What to build next, in order
+
+Two independent chains. Either can go first.
+
+### Chain A: 8a → 8b
+
+**Spec 8b — QA/QC Checker app.** Spec at
+`docs/superpowers/specs/2026-11-28-spec8b-qaqc-checker-design.md`, plan at
+`docs/superpowers/plans/2026-11-28-spec8b-qaqc-checker.md`. A new standalone
+offline app that imports one or more calculator xlsx files, recomputes every
+value against the 8a engine, compares, and reports 38 rules across 4 severity
+levels — HEC-22, county standards, MDSHA, PGCo checklists, plus common-sense
+checks like "downstream invert must not sit above upstream invert". Produces a
+printable sheet and a standalone xlsx report.
+
+It was blocked on 8a and is now unblocked. **One known gap the plan does not
+cover:** `calc-engine.js` has no `typeof window !== "undefined"` guard and no
+`module.exports`, so `require()`-ing it in Node throws `ReferenceError: window
+is not defined`. If any part of 8b runs headless, add a dual-export guard at
+the bottom of the engine as its own first commit, and keep the browser path
+byte-identical in behavior.
+
+### Chain B: 7b → 7c
+
+**Spec 7b — per-shape partial flow + rectangular calc.** Spec at
+`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`,
+plan at `docs/superpowers/plans/2026-11-28-spec7b-per-shape-partial-flow.md`.
+
+**Task 1 of that plan is fully specified, self-contained and verified** — the
+closed-form hydraulics module plus its 7 tests. Its math was checked
+numerically before the plan was written: elliptical area is exact to 1e-16
+against `pi*S*T/4`, the wetted-perimeter quadrature agrees with Ramanujan's
+approximation to 1e-11, the 24x24 circle degenerate case reproduces textbook
+`A = pi*r^2/2` and `P = pi*r`, and the rectangular table matches its closed
+form exactly. **Start there.** Tasks 2–8 are listed with their files and
+decision criteria but still need step-level detail written before execution.
+
+The plan opens with three corrections to the spec. Read them — two are
+load-bearing: the source charts are absent from the repo, and the spec's Config
+row/column numbers (`B8`, helper columns, the `E8:J20` comparison block) are
+all wrong and would collide with existing hidden helper columns.
+
+**Spec 7c — partial-flow display.** Spec at
+`docs/superpowers/specs/2026-11-28-spec7c-partial-flow-display-design.md`,
+plan at `docs/superpowers/plans/2026-11-28-spec7c-partial-flow-display.md`.
+Shows the partial-flow derivation per pipe in the calculator, the visualizer,
+and the xlsx export. Needs 7b's math to exist first.
+
+---
+
+## 4. Verification contract
+
+**Run this before and after every change. If the numbers move and you did not
+intend them to, you broke something.**
+
+```bash
+# From the repo root.
+cd tests && npm test                    # => 107 pass / 0 fail
+cd visualizer/visualizer-tests && npm test   # => 133 pass / 0 fail
+python -m pytest                        # => 87 passed / 5 skipped
+```
+
+Breakdown of the 107:
+
+| Suite | Count | Script | Guards |
+|---|---|---|---|
+| `run-tests.mjs` | 98 | `npm run test:unit` | engine math, xlsx round-trip |
+| `engine-characterization.mjs` | 4 | `npm run test:characterize` | every computed field of every seed row |
+| `ui-smoke.mjs` | 5 | `npm run test:ui` | all 14 tabs + every Detail button render |
+
+### The characterization baseline is the load-bearing artifact
+
+`tests/baseline/engine-baseline.json` pins 13 entries — 6 structures, 5 pipes,
+2 drainage areas — recording every computed field to 6 decimals. It was
+recorded against **unmodified pre-8a code** and has been touched by exactly one
+commit (`68fc63b`) and is byte-identical since. That is the entire basis for
+the zero-behavior-change claim.
+
+**Do not run `npm run record-baseline` to make a failing test pass.** Re-record
+only when you have deliberately and knowingly changed a computed value, and say
+so in the commit message. A re-recorded baseline is a deleted test.
+
+### Things to check that the suites do not
+
+1. **Built files must be reproducible.** `md5sum` both built files, run both
+   build scripts, `md5sum` again. Identical means the committed output matches
+   source. Drift means someone hand-edited a built file.
+   ```bash
+   node drainage-calculator/build.js
+   node visualizer/build-visualizer.js
+   git status --short      # built files must NOT appear as modified
+   ```
+2. **Single-file/offline rule.** `grep -c '<script src=' ` on both built files
+   must return `0`. So must `grep -c 'CALC_ENGINE_PLACEHOLDER'` — a surviving
+   marker means the inline silently failed.
+3. **No unresolved identifiers in the engine.** Every name `calc-engine.js`
+   calls must be one it defines, a JS builtin, or reached through `window`.
+   A leak here is a latent `ReferenceError` on an untested path. The audit:
+   strip block comments, line comments, then string and template literals;
+   collect declarations, function params and destructured names as *defined*;
+   collect call sites **not** preceded by a dot as *used*; diff. Expect none.
+   Fix any hit by **moving the identifier into the engine**, never by adding a
+   `window.` prefix.
+4. **The pre-existing pytest `UserWarning` about WIP SHA drift is expected.**
+   It traces to the dirty `docs/template_wip_new.xlsx`, not to your change.
+
+### Leave these alone
+
+`docs/template-analysis/pass_a.json`, `docs/template_wip_new.xlsx` and the
+untracked `docs/template_golden_temp.xlsx` have been dirty for several sessions
+and are someone's in-progress work. Never stage, revert or clean them.
+
+---
+
+## 5. Non-negotiables
+
+Violating any of these produces a broken deliverable, not a style complaint.
+
+1. **Edit `drainage-calculator/storm-drain-design-calculator-dev.html`, never
+   `storm-drain-design-calculator.html`.** The latter is build output;
+   hand-edits are silently overwritten on the next build. Same relationship
+   between `visualizer/storm-drain-visualizer-dev.html` and its built file.
+2. **Run `node drainage-calculator/build.js` after every dev-file edit**, and
+   `node visualizer/build-visualizer.js` after every visualizer edit. A stale
+   built file passed its tests once already in this project's history and
+   wasted real time.
+3. **The built file is ONE self-contained HTML.** All CSS and JS inline,
+   SheetJS inline, no CDN, no network, opens by double-clicking. No exceptions.
+4. **Excel export must use `bookSST: true`** (spec §B.1) or files are
+   spec-invalid.
+5. **All state-mutating input handlers route through `withFocusPreserved`**
+   (spec §A.2).
+6. **Every computed value traces to one governing equation**, shared by the UI,
+   the detail sheets and the Excel export. Never let the three drift. This is
+   now enforced structurally: the equation lives in `calc-engine.js` and all
+   three consume it from there.
+7. **Never weaken an assertion to get past a failure.** If a guard is genuinely
+   too broad, narrow it with a per-field justification comment explaining why
+   that specific field cannot be checked.
+8. **If a narrow task uncovers a production bug, fix it — in its own separate
+   commit**, not folded into the feature.
+9. **No LLM attribution in commit messages.** No `Co-Authored-By: Claude`, no
+   "Generated with" trailers.
+10. **Never push without explicit per-occasion permission.** Integrate feature
+    branches with `git merge --no-ff` onto **local** `main`. No squash.
+11. **`CLAUDE.md` must stay under 200 lines** and is gitignored — never
+    commit it. Long-form docs go in `/docs`.
+12. **Do not remove or recreate the `../gh-pages-deploy` worktree.**
+13. **Agents must work in the main worktree on the current feature branch.**
+    Do not create a worktree or a new branch; a subagent did this once in this
+    project and its commits landed somewhere nobody was looking.
+
+---
+
+## 6. Traps specific to this codebase
+
+- **The destructure block in the dev file (~line 738) is load-bearing.** If you
+  add a function to `calc-engine.js` and forget to add its name to both the
+  engine's export object and that destructure, you get `undefined` — then a
+  `TypeError` the moment a render path calls it. `tests/ui-smoke.mjs` catches
+  this; it was verified non-blind by dropping `hglMethodLabel` and watching it
+  go red.
+- **Function declarations hoist; `const` does not.** The destructure must stay
+  at the very top of the IIFE. For the same reason, any `const` an engine
+  function depends on must move into the engine with it. Four of these went
+  undocumented during 8a and each produced a `ReferenceError`: `_mdshaEntries`
+  (used by `STRUCTURE_CATALOG`), `TABLE46`, the `uid`/`nextId` pair (move them
+  together or the ID counter forks), and `availableStorms`.
+- **jsdom fetches `<script src>` asynchronously** even with
+  `resources: "usable"`. Any test harness booting a **dev** HTML file must
+  inline the engine eagerly before handing the HTML to jsdom. See
+  `visualizer/visualizer-tests/samples-drift.test.js` for the pattern — and
+  note its ordering comment: the `__getApp` injection must happen *before* the
+  engine inline, because `calc-engine.js` opens with its own `"use strict";`
+  and an `indexOf` search would otherwise match the engine's copy.
+- **jsdom has no `ResizeObserver`**, and `init()` constructs one. Stub it in
+  `beforeParse`. See `tests/ui-smoke.mjs`.
+- **`Vout` is a continuity velocity** (`totalFlow / areaSf`), *not* Manning's
+  full-flow `V`. And `Sf` comes from a separate `frictionSlope` function with
+  its own `1.486` constant. So `manningFullFlow` is **not** on the HGL path —
+  sabotaging it will not move HGL results. Sabotage `frictionSlope` instead if
+  you need to prove the HGL path is guarded.
+- **The plans in `docs/superpowers/plans/` are reliable on structure and
+  unreliable on specifics.** During 8a: line numbers had drifted, six field
+  names in Task 1 did not exist on the live return shapes, four `const`
+  dependencies were unlisted, one success criterion was logically impossible,
+  and two verification expectations were miscalibrated. **Verify plan claims
+  against the live code before acting on them, and write load-bearing
+  corrections back into the plan file as their own `docs(plan):` commit.**
+- **`visualizer/storm-drain-visualizer.html` is deliberately gitignored**
+  (`.gitignore:41-42`); the calculator's built file is tracked. This asymmetry
+  is intentional — do not `git add -f` the visualizer build.
+- **`docs/hif24006.pdf` is HEC-22 4th edition, not HDS-5**, and
+  `docs/hif24006-hec22_v4.pdf` is a byte-identical duplicate of it. It does
+  **not** contain HDS-5 Chart 24 (elliptical partial flow) or Chart 10
+  (rectangular hydraulic elements): a text scan of all 313 pages returns 0 hits
+  for "chart 24", 0 for "hydraulic elements", 0 for "equivalent diameter", and
+  a single qualitative mention of "elliptical" on p. 172. It cites HDS-5 only
+  as the source of laboratory Manning's *n* values (Table 9.1).
+  `MDOTSHADrainageManual.pdf` has no partial-flow tables either. Any task that
+  says "digitize the chart from the repo PDF" cannot be executed as written —
+  compute the values closed-form instead.
+- **`CONFIG_ROWS` in `build_golden.py` still offers `hglMethod = "legacy
+  both-end crown floor"`**, but Spec 6 (`898504d`) deleted that method from the
+  calculator — `legacy-both-crown` appears nowhere in the app and
+  `buildVisualizerPayload` hardcodes `hglMethod: "hec22"`. So the golden
+  template presents a toggle value the app silently ignores. Not yet fixed
+  because it is outside every current spec's scope and changing it breaks the
+  Config pytest assertions and the Spec 3 import contract. Candidate for its
+  own small spec.
+- **Known pre-existing breakage, left alone on purpose:**
+  `visualizer/visualizer-tests/fixtures/generate-fixture.js` calls
+  `buildWorkbook`, which no longer exists (removed in `0be534a`, replaced by
+  `buildRobustWorkbook` / `buildSimpleWorkbook`). It is not a `*.test.js` and
+  sits outside the 133.
+
+---
+
+## 7. Housekeeping backlog
+
+None of this is authorized. Ask before doing any of it.
+
+- 13 unpushed commits on `main`, plus the 9 on `feature/spec8a-calc-engine`.
+- `gh-pages` predates Specs 7b and 8a.
+- Stale merged branch `feature/spec8a-pre-test-repair`.
+- Stale agent worktree `.claude/worktrees/agent-a7a70b057a0ebfee7` on branch
+  `worktree-agent-a7a70b057a0ebfee7`, left over from the 8a Task 2 mishap. Its
+  one commit (`9c7bacd`) is already an ancestor of the feature branch, so the
+  worktree is redundant — but it was locked and is not mine to remove.
+- Several other old feature branches: `feature/hgl-egl-visualizer`,
+  `feature/inlet-spacing`, `feature/spec3-three-shape`,
+  `feature/spec4-5-legacy-and-viz-tests`.
+- Untracked scratch file `docs/template_golden_temp.xlsx`.

@@ -12,12 +12,15 @@ const OUT = path.join(ROOT, "storm-drain-visualizer.html");
 const SHEETJS = path.join(ROOT, "..", "drainage-calculator", "lib", "sheetjs-bundle.js");
 // Spec 3 Task 22: share the Simple/Robust xlsx reader with the calculator.
 const SHAPE_READER = path.join(ROOT, "..", "drainage-calculator", "lib", "xlsx-shape-reader.js");
+// Spec 8a: share the calculation engine with the calculator.
+const CALC_ENGINE = path.join(ROOT, "..", "drainage-calculator", "lib", "calc-engine.js");
 const SENTINEL = "<!-- SHEETJS -->";
 
 function build() {
   if (!fs.existsSync(DEV)) throw new Error("dev HTML not found: " + DEV);
   if (!fs.existsSync(SHEETJS)) throw new Error("sheetjs bundle not found: " + SHEETJS);
   if (!fs.existsSync(SHAPE_READER)) throw new Error("shape reader not found: " + SHAPE_READER);
+  if (!fs.existsSync(CALC_ENGINE)) throw new Error("calc engine not found: " + CALC_ENGINE);
 
   const html = fs.readFileSync(DEV, "utf8");
   if (!html.includes(SENTINEL)) throw new Error("sentinel not found in dev HTML: " + SENTINEL);
@@ -46,6 +49,20 @@ function build() {
     () => "<script>\n/* ==== xlsx-shape-reader (inlined by build-visualizer.js) ==== */\n"
         + shapeReaderSrc
         + "\n/* ==== end xlsx-shape-reader ==== */\n</script>"
+  );
+
+  // Spec 8a: inline the calc engine. Availability only for 8a — the
+  // visualizer's own geometry code is untouched (de-dup is Spec 8d).
+  const calcEngineSrc = fs.readFileSync(CALC_ENGINE, "utf8");
+  const calcEngineRe = /<!--\s*CALC_ENGINE_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\.\/drainage-calculator\/lib\/calc-engine\.js"><\/script>/;
+  if (!calcEngineRe.test(out)) {
+    throw new Error("CALC_ENGINE_PLACEHOLDER marker not found in dev HTML");
+  }
+  out = out.replace(
+    calcEngineRe,
+    () => "<script>\n/* ==== calc-engine (inlined by build-visualizer.js) ==== */\n"
+        + calcEngineSrc
+        + "\n/* ==== end calc-engine ==== */\n</script>"
   );
 
   fs.writeFileSync(OUT, out, "utf8");

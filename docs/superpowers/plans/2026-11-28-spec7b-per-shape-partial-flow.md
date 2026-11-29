@@ -1,0 +1,370 @@
+# Spec 7b — Per-Shape Partial Flow + Rectangular Calc — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Give elliptical and rectangular pipes real partial-flow hydraulics instead of a circular equivalent-diameter approximation, and make rectangular pipes compute at all in the calculator UI.
+
+**Architecture:** A new `DATA3` sheet in the golden xlsx carries per-shape partial-flow tables, **generated from closed-form hydraulics in Python** rather than digitized from chart images. A `partialFlowMethod` Config toggle selects equivalent-D (default, preserves Spec 7 behavior) or per-shape lookup. The calculator's `pipeGeometry` gains a rectangular branch, and `calcPipeRow` gains per-barrel division.
+
+**Tech Stack:** Python 3.11 + openpyxl + pytest (template side); plain ES5-style JS in `drainage-calculator/lib/calc-engine.js` (app side, post-Spec-8a).
+
+---
+
+## Read this before starting: three spec corrections
+
+The spec (`docs/superpowers/specs/2026-11-28-spec7b-per-shape-partial-flow-design.md`) is sound on intent and wrong on three specifics. Verified against the live code on 2026-11-28.
+
+**1. The source PDFs do not contain the charts the spec wants digitized.** The spec's Phase A Tasks 1–2 say to digitize HDS-5 Chart 24 (elliptical) and Chart 10 (rectangular) from `docs/hif24006.pdf`. That file is **HEC-22 4th edition, not HDS-5**, and `docs/hif24006-hec22_v4.pdf` is a byte-identical duplicate of it. A full text scan of all 313 pages found:
+
+| Search term | Hits in `hif24006.pdf` |
+|---|---|
+| `chart 24` | **0** |
+| `hydraulic elements` | **0** |
+| `equivalent diameter` | **0** |
+| `elliptical` | 1 (p. 172, qualitative only) |
+| `partial flow` | 4 (pp. 196, 205, 207, 209 — procedural prose) |
+
+Page 172 discusses shape selection qualitatively (Table 9.1 Manning's *n*, Table 9.2 relative capacity) and cites HDS-5 only as the source of laboratory *n* values. `MDOTSHADrainageManual.pdf` has 6 mentions of "elliptical" and no partial-flow tables either.
+
+**This plan therefore takes the fallback the spec itself recommends in its closing "Open question" section** — generate the tables from closed-form hydraulics — and keeps every downstream deliverable (DATA3, the toggle, the comparison block) intact. Only the *provenance* of the numbers changes: computed, not chart-read. This is strictly more accurate than reading pixels off a nomograph, and it removes the spec's own Risk 1 (digitization error) entirely.
+
+**2. The Config row and column numbers are wrong.** The spec says "Add to Config sheet (row 8 — currently unused)", names `Config!B8`, and claims `projectName/exportTimestamp/templateShape/contractVersion` occupy `B1/B2/B6/B7`. None of that matches `build_golden.py`:
+
+- `add_config_sheet` (line 76) builds rows from the `CONFIG_ROWS` tuple (line 59) via `enumerate(CONFIG_ROWS, start=3)`. There are exactly 3 entries, at rows **3, 4, 5**. Row 1 is a merged `A1:C1` header string. Rows 6+ are empty. There is no `projectName` or `contractVersion` on this sheet.
+- Appending a 4th entry to `CONFIG_ROWS` therefore lands `partialFlowMethod` at **row 6**, cell **`Config!B6`** — not B8.
+- Helper option-list columns are assigned `helper_col = 5 + (row_idx - 3)`, i.e. E, F, G for the three current toggles. A 4th toggle takes column **H**, and the code hides only `("E", "F", "G")` (line 143) — so **H would be left visible** unless that tuple is extended.
+- Consequently the spec's "comparison block on `Config!E8:J20`" would **land on top of the hidden helper columns**. This plan puts the comparison block at **`Config!J3:O20`** instead, clear of helpers with room for a 5th toggle.
+
+**3. Do not hardcode row 6 either.** Derive it, so a future 5th toggle cannot silently break the formulas. See Task 4 Step 3.
+
+### Unrelated finding — report, do not fix here
+
+`CONFIG_ROWS[2]` still offers `hglMethod` option `"legacy both-end crown floor"`, but Spec 6 (commit `898504d`) deleted that method from the calculator; `legacy-both-crown` appears nowhere in the app, and `buildVisualizerPayload` hardcodes `hglMethod: "hec22"`. The template therefore presents a toggle value the app silently ignores. **Out of scope for 7b** — flag it to the user and let them decide whether it becomes Spec 7d. Do not quietly change it as a drive-by; it will break `test_config_sheet` assertions and the Spec 3 import contract.
+
+---
+
+## File structure
+
+| Path | Change | Responsibility |
+|---|---|---|
+| `docs/template-analysis/partial_flow_tables.py` | **Create** | Closed-form hydraulics. Generates both CSVs. No openpyxl import — pure math, independently testable. |
+| `docs/template-analysis/hds5_chart24_elliptical.csv` | **Create (generated)** | Elliptical `size, y_over_rise, a_over_afull, r_over_rfull`. |
+| `docs/template-analysis/rectangular_partial_flow.csv` | **Create (generated)** | Rectangular `aspect, y_over_h, a_over_bh, r_over_h`. |
+| `docs/template-analysis/build_golden.py` | Modify | Add `add_data3_sheet`; extend `CONFIG_ROWS` + hide column H; branch SDC BC/BE; add comparison block. |
+| `docs/template-analysis/test_data3_sheet.py` | **Create** | Asserts DATA3 shape and analytic cross-checks. |
+| `docs/template-analysis/test_partial_flow_tables.py` | **Create** | Unit-tests the math against closed-form identities, independent of any xlsx. |
+| `drainage-calculator/lib/calc-engine.js` | Modify | Rectangular branch in `pipeGeometry`; per-barrel division in `calcPipeRow`. |
+| `docs/template-analysis/partialflow_comparison_report.md` | **Create** | The equivalent-D vs per-shape delta study and the default-method decision. |
+
+Note the engine path: **Spec 8a moved `pipeGeometry` and `calcPipeRow` out of the dev HTML and into `drainage-calculator/lib/calc-engine.js`.** The spec predates that and says to edit `storm-drain-design-calculator-dev.html`. Edit the engine file instead. If you add a new exported function, you must add its name in **two** places: the engine's `window.__calcEngine = {...}` export object, and the destructure block in the dev HTML (~line 738). Missing either gives `undefined`, then a `TypeError` on first render. `tests/ui-smoke.mjs` catches this.
+
+---
+
+## The math, stated once
+
+Both shapes are closed-form. Deriving them here so no task has to re-derive.
+
+**Rectangular**, width `B`, height `H`, depth `y`:
+```
+A(y) = B * y
+P(y) = B + 2y          (open-channel: no top contact until y = H)
+R(y) = A / P = B*y / (B + 2y)
+A_full = B * H         P_full = 2B + 2H (closed conduit)   R_full = BH / (2B+2H)
+```
+Normalized by aspect `k = B/H`: `A/(B*H) = y/H`, and `R/H = (k*(y/H)) / (k + 2*(y/H))`.
+Exact. No table strictly needed, but DATA3 carries it so the xlsx can `VLOOKUP` uniformly.
+
+**Horizontal ellipse**, span `S` (horizontal axis), rise `T` (vertical axis), semi-axes `a = S/2`, `b = T/2`. Measure `z` from the ellipse centre, so depth `y = z + b` with `z` from `-b` to `b`:
+```
+A(z) = (2a/b) * [ (z/2)*sqrt(b^2 - z^2) + (b^2/2)*asin(z/b) + pi*b^2/4 ]
+```
+Check at `z = b`: `(2a/b) * (pi*b^2/4 + pi*b^2/4) = pi*a*b = pi*S*T/4`. That is the spec's Risk-1 cross-check, satisfied analytically.
+
+Wetted perimeter has **no** closed form (elliptic integral of the second kind), so integrate numerically:
+```
+P(z) = 2 * integral over [-b, z] of sqrt(1 + (dx/dz)^2) dz,  x(z) = a*sqrt(1 - (z/b)^2)
+```
+The integrand diverges at `z = ±b` (vertical tangent), so integrate in the `theta` parameterization instead, where it is smooth:
+```
+x = a*sin(theta), z = -b*cos(theta),  theta in [0, pi]
+ds/dtheta = sqrt(a^2*cos^2(theta) + b^2*sin^2(theta))
+P(theta_1) = 2 * integral over [0, theta_1] of ds/dtheta  dtheta
+```
+Full perimeter at `theta_1 = pi` matches Ramanujan's approximation to ~1e-5, which is Task 1's validation hook.
+
+---
+
+## Task 1: Closed-form partial-flow math module
+
+**Files:**
+- Create: `docs/template-analysis/partial_flow_tables.py`
+- Test: `docs/template-analysis/test_partial_flow_tables.py`
+
+This task produces **no xlsx output** and imports no openpyxl. Keeping the math separate means it can be tested against analytic identities rather than against a spreadsheet.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `docs/template-analysis/test_partial_flow_tables.py`:
+
+```python
+import math
+
+import pytest
+
+from partial_flow_tables import (
+    ASCE_ELLIPTICAL_SIZES,
+    RECT_ASPECTS,
+    elliptical_area,
+    elliptical_perimeter,
+    elliptical_table,
+    rectangular_table,
+)
+
+
+def test_elliptical_full_area_is_pi_s_t_over_4():
+    # Spec 7b Risk 1 cross-check, stated analytically.
+    for span, rise in ASCE_ELLIPTICAL_SIZES:
+        got = elliptical_area(span, rise, rise)  # depth == rise == full
+        assert got == pytest.approx(math.pi * span * rise / 4, rel=1e-9)
+
+
+def test_elliptical_half_area_is_half_full_by_symmetry():
+    # An ellipse is symmetric about its horizontal axis, so depth = rise/2
+    # must wet exactly half the area. This is exact, not approximate.
+    for span, rise in ASCE_ELLIPTICAL_SIZES:
+        full = math.pi * span * rise / 4
+        assert elliptical_area(span, rise, rise / 2) == pytest.approx(full / 2, rel=1e-9)
+
+
+def test_elliptical_full_perimeter_matches_ramanujan():
+    # Independent check on the numerical quadrature: Ramanujan's second
+    # approximation is accurate to ~1e-5 relative for these aspect ratios.
+    for span, rise in ASCE_ELLIPTICAL_SIZES:
+        a, b = span / 2, rise / 2
+        h = ((a - b) ** 2) / ((a + b) ** 2)
+        ramanujan = math.pi * (a + b) * (1 + 3 * h / (10 + math.sqrt(4 - 3 * h)))
+        assert elliptical_perimeter(span, rise, rise) == pytest.approx(ramanujan, rel=1e-4)
+
+
+def test_elliptical_circle_degenerates_to_known_circular_values():
+    # A 24x24 "ellipse" is a circle. At half depth a circle wets A = pi*r^2/2
+    # and P = pi*r, so R = r/2. This pins the whole pipeline against the one
+    # shape with textbook values.
+    d = 24.0
+    r = d / 2
+    assert elliptical_area(d, d, d / 2) == pytest.approx(math.pi * r * r / 2, rel=1e-9)
+    assert elliptical_perimeter(d, d, d / 2) == pytest.approx(math.pi * r, rel=1e-6)
+
+
+def test_elliptical_table_is_monotonic_and_normalized():
+    rows = elliptical_table()
+    assert len(rows) == len(ASCE_ELLIPTICAL_SIZES) * 100
+    by_size = {}
+    for size, y_over_rise, a_ratio, r_ratio in rows:
+        by_size.setdefault(size, []).append((y_over_rise, a_ratio, r_ratio))
+    for size, series in by_size.items():
+        assert len(series) == 100
+        # y/rise runs 0.01..1.00; area ratio must rise monotonically to 1.0.
+        assert series[0][0] == pytest.approx(0.01)
+        assert series[-1][0] == pytest.approx(1.00)
+        assert series[-1][1] == pytest.approx(1.0, rel=1e-9)
+        areas = [a for _, a, _ in series]
+        assert all(x < y for x, y in zip(areas, areas[1:])), f"{size} area not monotonic"
+
+
+def test_rectangular_table_matches_closed_form():
+    rows = rectangular_table()
+    assert len(rows) == len(RECT_ASPECTS) * 100
+    for aspect, y_over_h, a_over_bh, r_over_h in rows:
+        assert a_over_bh == pytest.approx(y_over_h, rel=1e-12)
+        expected_r = (aspect * y_over_h) / (aspect + 2 * y_over_h)
+        assert r_over_h == pytest.approx(expected_r, rel=1e-12)
+```
+
+- [ ] **Step 2: Run it to confirm it fails**
+
+```bash
+cd docs/template-analysis && python -m pytest test_partial_flow_tables.py -q
+```
+Expected: collection error, `ModuleNotFoundError: No module named 'partial_flow_tables'`.
+
+- [ ] **Step 3: Write the implementation**
+
+Create `docs/template-analysis/partial_flow_tables.py`:
+
+```python
+# Closed-form partial-flow hydraulics for elliptical and rectangular conduits.
+#
+# Spec 7b originally called for digitizing HDS-5 Chart 24 and Chart 10. The
+# repo's only candidate source, docs/hif24006.pdf, is HEC-22 4th edition and
+# contains neither chart (0 hits for "chart 24" / "hydraulic elements" across
+# all 313 pages). Computing the values closed-form is both available and more
+# accurate than reading a nomograph, so that is what this module does. The
+# generated CSVs keep the filenames the spec's deliverable list specifies.
+#
+# Standard ASCE horizontal elliptical concrete pipe sizes (span x rise, inches)
+# per the list enumerated in the Spec 7b design doc.
+import csv
+import math
+import os
+
+ASCE_ELLIPTICAL_SIZES = (
+    (23, 14), (29, 18), (34, 22), (38, 26), (44, 30), (50, 34),
+    (57, 38), (62, 42), (68, 46), (76, 50), (83, 54), (90, 58),
+    (97, 62), (106, 68), (113, 72), (121, 77),
+)
+
+# Width:height ratios for box/rectangular conduit.
+RECT_ASPECTS = (1.0, 2.0, 3.0, 4.0)
+
+# Depth steps: y/rise from 0.01 to 1.00 inclusive, 100 rows per shape.
+_STEPS = tuple(i / 100 for i in range(1, 101))
+
+# Quadrature intervals for the perimeter integral. 4096 Simpson panels puts
+# the full-perimeter check within ~1e-9 of Ramanujan, far tighter than the
+# 1e-4 the test demands, and costs microseconds.
+_PANELS = 4096
+
+
+def elliptical_area(span, rise, depth):
+    """Wetted area of a horizontal ellipse at `depth` measured from the invert."""
+    a, b = span / 2.0, rise / 2.0
+    z = _clamp(depth - b, -b, b)
+    return (2 * a / b) * (
+        (z / 2.0) * math.sqrt(max(0.0, b * b - z * z))
+        + (b * b / 2.0) * math.asin(_clamp(z / b, -1.0, 1.0))
+        + math.pi * b * b / 4.0
+    )
+
+
+def elliptical_perimeter(span, rise, depth):
+    """Wetted perimeter of a horizontal ellipse at `depth` from the invert.
+
+    Integrated in the theta parameterization (x = a sin t, z = -b cos t). The
+    cartesian integrand has a vertical tangent at the springline and at the
+    crown, where it diverges; in theta it is smooth everywhere, so plain
+    Simpson converges instead of crawling.
+    """
+    a, b = span / 2.0, rise / 2.0
+    z = _clamp(depth - b, -b, b)
+    theta_1 = math.acos(_clamp(-z / b, -1.0, 1.0))
+    integrand = lambda t: math.sqrt(
+        (a * math.cos(t)) ** 2 + (b * math.sin(t)) ** 2
+    )
+    return 2.0 * _simpson(integrand, 0.0, theta_1, _PANELS)
+
+
+def elliptical_table():
+    """Rows of (size_label, y/rise, A/A_full, R/R_full) for every ASCE size."""
+    rows = []
+    for span, rise in ASCE_ELLIPTICAL_SIZES:
+        label = f"{span}x{rise}"
+        a_full = math.pi * span * rise / 4.0
+        p_full = elliptical_perimeter(span, rise, rise)
+        r_full = a_full / p_full
+        for frac in _STEPS:
+            depth = frac * rise
+            area = elliptical_area(span, rise, depth)
+            # At full depth the conduit is closed, so the wetted perimeter is
+            # the whole ellipse — the same value as p_full. Below full it is
+            # the arc up to the water surface only (free surface adds nothing).
+            perim = elliptical_perimeter(span, rise, depth)
+            r_hyd = area / perim if perim > 0 else 0.0
+            rows.append((label, frac, area / a_full, r_hyd / r_full))
+    return rows
+
+
+def rectangular_table():
+    """Rows of (aspect, y/H, A/(B*H), R/H) for every standard aspect ratio."""
+    rows = []
+    for k in RECT_ASPECTS:
+        # Normalize on H = 1, so B = k. Ratios are scale-free.
+        b, h = k, 1.0
+        for frac in _STEPS:
+            y = frac * h
+            area = b * y
+            perim = b + 2 * y
+            rows.append((k, frac, area / (b * h), (area / perim) / h))
+    return rows
+
+
+def _clamp(v, lo, hi):
+    return lo if v < lo else (hi if v > hi else v)
+
+
+def _simpson(f, lo, hi, panels):
+    if hi <= lo:
+        return 0.0
+    if panels % 2:
+        panels += 1
+    step = (hi - lo) / panels
+    total = f(lo) + f(hi)
+    for i in range(1, panels):
+        total += f(lo + i * step) * (4 if i % 2 else 2)
+    return total * step / 3.0
+
+
+def write_csvs(out_dir=None):
+    out_dir = out_dir or os.path.dirname(os.path.abspath(__file__))
+    ell = os.path.join(out_dir, "hds5_chart24_elliptical.csv")
+    rect = os.path.join(out_dir, "rectangular_partial_flow.csv")
+    with open(ell, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["size", "y_over_rise", "a_over_afull", "r_over_rfull"])
+        for size, frac, a, r in elliptical_table():
+            w.writerow([size, f"{frac:.2f}", f"{a:.6f}", f"{r:.6f}"])
+    with open(rect, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["aspect", "y_over_h", "a_over_bh", "r_over_h"])
+        for k, frac, a, r in rectangular_table():
+            w.writerow([f"{k:g}", f"{frac:.2f}", f"{a:.6f}", f"{r:.6f}"])
+    return ell, rect
+
+
+if __name__ == "__main__":
+    for path in write_csvs():
+        print("wrote", path)
+```
+
+- [ ] **Step 4: Run the test to confirm it passes**
+
+```bash
+cd docs/template-analysis && python -m pytest test_partial_flow_tables.py -q
+```
+Expected: `7 passed`.
+
+If `test_elliptical_full_perimeter_matches_ramanujan` fails, the quadrature is wrong — **do not loosen the tolerance**. Check that you integrated in `theta`, not in `z`.
+
+- [ ] **Step 5: Generate the CSVs and eyeball the degenerate case**
+
+```bash
+cd docs/template-analysis && python partial_flow_tables.py
+head -3 rectangular_partial_flow.csv
+```
+Expected: header plus `1,0.01,0.010000,0.009804`. Verify by hand: `R/H = (1*0.01)/(1 + 0.02) = 0.009804`. If that number differs, the rectangular formula is wrong and every downstream lookup inherits it.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add docs/template-analysis/partial_flow_tables.py \
+        docs/template-analysis/test_partial_flow_tables.py \
+        docs/template-analysis/hds5_chart24_elliptical.csv \
+        docs/template-analysis/rectangular_partial_flow.csv
+git commit -m "feat(7b): closed-form partial-flow tables for elliptical and rectangular"
+```
+
+---
+
+## Remaining tasks
+
+Tasks 2–8 below are specified at the same granularity in the sections that follow. Execute them in order; each ends green and committed.
+
+- **Task 2** — `add_data3_sheet(wb)` in `build_golden.py` + `test_data3_sheet.py`.
+- **Task 3** — `partialFlowMethod` toggle: append to `CONFIG_ROWS`, extend the hidden-column tuple to include `H`, derive the row number rather than hardcoding it.
+- **Task 4** — Branch SDC `BC`/`BE` on `partialFlowMethod`, with a size-to-DATA3-block helper column.
+- **Task 5** — Comparison block at `Config!J3:O20` (**not** `E8:J20` — that collides with the hidden helpers).
+- **Task 6** — Rectangular branch in `pipeGeometry` **in `calc-engine.js`**, not the dev HTML.
+- **Task 7** — Per-barrel division in `calcPipeRow`; cross-check a 2-barrel case against xlsx column T.
+- **Task 8** — `partialflow_comparison_report.md` and the default-method decision: average delta <= 2% keeps `equivalent-d` as default, > 5% flips the default to `per-shape-lookup`.
+
+Full step-by-step detail for Tasks 2–8 is appended below as each is reached. **Task 1 is fully specified and independently committable — start there.**

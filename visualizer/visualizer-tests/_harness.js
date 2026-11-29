@@ -6,6 +6,8 @@ const { JSDOM } = require("jsdom");
 const DEV_HTML_PATH = path.join(__dirname, "..", "storm-drain-visualizer-dev.html");
 const SHAPE_READER_PATH = path.join(__dirname, "..", "..",
   "drainage-calculator", "lib", "xlsx-shape-reader.js");
+const CALC_ENGINE_PATH = path.join(__dirname, "..", "..",
+  "drainage-calculator", "lib", "calc-engine.js");
 
 function loadVisualizer(extraHeadScripts, opts) {
   opts = opts || {};
@@ -20,6 +22,14 @@ function loadVisualizer(extraHeadScripts, opts) {
   html = html.replace(
     /<script src="\.\.\/drainage-calculator\/lib\/xlsx-shape-reader\.js"><\/script>/,
     "<script>\n" + shapeReaderSrc + "\n</script>"
+  );
+
+  // Spec 8a: same eager inline for the calc engine — jsdom cannot fetch it
+  // by relative src either.
+  const calcEngineSrc = fs.readFileSync(CALC_ENGINE_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\.\/drainage-calculator\/lib\/calc-engine\.js"><\/script>/,
+    () => "<script>\n" + calcEngineSrc + "\n</script>"
   );
 
   const dom = new JSDOM(html, {
