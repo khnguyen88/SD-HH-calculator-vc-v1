@@ -130,6 +130,48 @@ test("every per-row Detail button builds its sheet without error", () => {
   assert.ok(clicked > 0, "no .detail-btn found on any tab — selector is stale");
 });
 
+// The seed state leaves rainfall.pipe25Check off, so getTabs() never emits the
+// "pipe-sizing-25" and "hgl-25" tabs and the walk above cannot reach them.
+// Those two views call calcPipeRow and buildHglRowSheet with an explicit "25yr"
+// storm argument — a separate code path. Turn the check on and walk them too,
+// otherwise two whole tabs stay unverified.
+test("the conditional 25-yr tabs render without error", () => {
+  const sdc = window.__sdc;
+  sdc.state.rainfall.pipe25Check = true;
+  if (sdc.state.rainfall.pipeStorm === "25yr") sdc.state.rainfall.pipeStorm = "10yr";
+
+  // Clicking any nav button runs renderAll, which rebuilds the nav from the
+  // freshly computed getTabs().
+  window.document.querySelector("#nav .nav-btn")
+    .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+
+  const ids = sdc.getTabs().map((t) => t.id);
+  for (const expected of ["pipe-sizing-25", "hgl-25"]) {
+    assert.ok(ids.includes(expected), `${expected} did not appear after enabling pipe25Check`);
+  }
+
+  const buttons = [...window.document.querySelectorAll("#nav .nav-btn")];
+  assert.equal(buttons.length, ids.length, "nav did not rebuild with the 25-yr tabs");
+
+  for (const id of ["pipe-sizing-25", "hgl-25"]) {
+    const before = errors.length;
+    buttons[ids.indexOf(id)].dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+    assert.deepEqual(errors.slice(before), [], `errors while rendering tab "${id}"`);
+
+    const view = window.document.getElementById("view-" + id);
+    assert.ok(view && view.textContent.trim().length > 0, `#view-${id} rendered empty`);
+
+    for (const [i, btn] of [...view.querySelectorAll(".detail-btn")].entries()) {
+      const mark = errors.length;
+      btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      assert.deepEqual(errors.slice(mark), [],
+        `errors building detail sheet ${i} on tab "${id}"`);
+      assert.ok(window.document.getElementById("modalBody").textContent.trim().length > 0,
+        `detail sheet ${i} on tab "${id}" opened empty`);
+    }
+  }
+});
+
 test("no errors accumulated across the whole walk", () => {
   assert.deepEqual(errors, [], "errors during UI walk");
 });
