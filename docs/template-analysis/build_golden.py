@@ -830,6 +830,68 @@ def add_pipe_shape_columns(wb):
     return wb
 
 
+DATA3_SHEET_NAME = "DATA3"
+
+
+def add_data3_sheet(wb):
+    """Create the DATA3 per-shape partial-flow lookup sheet.
+
+    Elliptical block at A:D (1601 rows), rectangular block at F:I
+    (401 rows), column E intentionally blank as separator. Row 1 is
+    headers; data starts at row 2. See the Slice A plan for the layout
+    contract Slice B depends on.
+    """
+    import csv
+    import os
+
+    from openpyxl.styles import Font
+
+    # Idempotent: rebuild from scratch on every run.
+    if DATA3_SHEET_NAME in wb.sheetnames:
+        del wb[DATA3_SHEET_NAME]
+    ws = wb.create_sheet(DATA3_SHEET_NAME)
+    ws.sheet_properties.tabColor = "6B7280"  # slate — "lookup data"
+    header_font = Font(bold=True)
+
+    this_dir = os.path.dirname(os.path.abspath(__file__))
+
+    # Elliptical block A:D.
+    ell_csv = os.path.join(this_dir, "hds5_chart24_elliptical.csv")
+    headers_ell = ["size", "y_over_rise", "a_over_afull", "r_over_rfull"]
+    for c, h in enumerate(headers_ell, start=1):
+        cell = ws.cell(row=1, column=c, value=h)
+        cell.font = header_font
+    with open(ell_csv, newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        for r, row in enumerate(reader, start=2):
+            ws.cell(row=r, column=1, value=row["size"])
+            ws.cell(row=r, column=2, value=float(row["y_over_rise"]))
+            ws.cell(row=r, column=3, value=float(row["a_over_afull"]))
+            ws.cell(row=r, column=4, value=float(row["r_over_rfull"]))
+
+    # Rectangular block F:I; column E is a separator.
+    rect_csv = os.path.join(this_dir, "rectangular_partial_flow.csv")
+    headers_rect = ["aspect", "y_over_h", "a_over_bh", "r_over_h"]
+    for c_offset, h in enumerate(headers_rect, start=0):
+        cell = ws.cell(row=1, column=6 + c_offset, value=h)
+        cell.font = header_font
+    with open(rect_csv, newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        for r, row in enumerate(reader, start=2):
+            # "aspect" is written as "1" / "2" / "3" / "4" in the CSV; store
+            # it as an int so cell-value comparisons in tests are cleaner.
+            aspect_val = int(float(row["aspect"]))
+            ws.cell(row=r, column=6, value=aspect_val)
+            ws.cell(row=r, column=7, value=float(row["y_over_h"]))
+            ws.cell(row=r, column=8, value=float(row["a_over_bh"]))
+            ws.cell(row=r, column=9, value=float(row["r_over_h"]))
+
+    # Freeze the header row and set reasonable column widths.
+    ws.freeze_panes = "A2"
+    for col in ("A", "B", "C", "D", "F", "G", "H", "I"):
+        ws.column_dimensions[col].width = 14
+
+
 def enable_iterative_calculation(wb):
     # Belt-and-suspenders: repair.py also sets this on the WIP, but the
     # golden builder enforces it so the setting survives any WIP edit
@@ -852,6 +914,7 @@ def main(src, dst):
     annotate_equations_sheet(wb)
     wire_hgl_method(wb)
     add_pipe_shape_columns(wb)
+    add_data3_sheet(wb)        # <-- NEW: Spec 7b Slice A
     enable_iterative_calculation(wb)
     wb.save(dst)
     print(f"wrote {dst}")

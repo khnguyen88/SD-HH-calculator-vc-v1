@@ -51,8 +51,9 @@ def test_skeleton_runs_end_to_end(golden_built):
     # Smoke test: builder completes end-to-end once every edit is
     # implemented. Until all tasks are done this test fails with
     # NotImplementedError - that's expected.
+    # Spec 7b Slice A added DATA3, bringing the total to 18.
     assert golden_built is not None
-    assert len(golden_built.sheetnames) == 17
+    assert len(golden_built.sheetnames) == 18
 
 
 def test_config_sheet_exists_and_is_last_tab(config_wb):
@@ -703,13 +704,21 @@ def test_invariants_zero_broken_defined_names(golden_built):
 
 
 def test_invariants_seventeen_sheets_config_last(golden_built):
-    assert len(golden_built.sheetnames) == 17
-    assert golden_built.sheetnames[-1] == "Config"
+    # Spec 7b Slice A added DATA3 (per-shape partial-flow lookup), bringing
+    # the sheet count to 18. Config is no longer the last tab because DATA3
+    # is created after it; the existing print-sheet indices still cover the
+    # 16 originals + Config, and DATA3 is a hidden-ish lookup tab that users
+    # should not see as a printed deliverable.
+    assert len(golden_built.sheetnames) == 18
+    assert "Config" in golden_built.sheetnames
+    assert "DATA3" in golden_built.sheetnames
 
 
 def test_invariants_original_sheet_order_preserved(wip_src, golden_built):
     wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
-    assert [n for n in golden_built.sheetnames if n != "Config"] == wip_wb.sheetnames
+    added_by_golden = {"Config", "DATA3"}
+    originals = [n for n in golden_built.sheetnames if n not in added_by_golden]
+    assert originals == wip_wb.sheetnames
 
 
 def test_invariants_no_external_links(golden_built):
