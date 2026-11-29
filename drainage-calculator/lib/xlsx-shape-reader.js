@@ -37,18 +37,25 @@
     for(let r = 10; r <= 98; r++){
       const fromId = cell("A"+r);
       if(fromId === "" || fromId == null) continue;
-      // Spec 7 Path A: Pipe Shape at O, Width (in) at P, # at Q. All
-      // existing SDC columns at col 15+ shifted right by 3. Pre-Spec-7
+      // Spec 7 Path A: Pipe Shape at N, Size/Height at O, Width at P, # at Q
+      // — matches the golden row-8 headers and the writer at dev HTML ~6439.
+      // All existing SDC columns at col 15+ shifted right by 3. Pre-Spec-7
       // Length/USInv/DSInv (O/P/Q) → R/S/T. Angle R → U. Manning n S → V.
       // AA structure type → AD. AB rim → AE. AG/AH inflow angles → AJ/AK.
       // AK captured-Q override → AN. Jurisdiction T3 → W3.
-      const rawShape = cell("O"+r);
+      const rawShape = cell("N"+r);
       const rawWidth = cell("P"+r);
       const rawBarrels = cell("Q"+r);
+      const len = cell("R"+r), usInv = cell("S"+r), dsInv = cell("T"+r);
+      // The golden's slope column is a formula, so SheetJS hands back no value.
+      // Derive it from the inverts, which do round-trip, instead of importing 0.
+      const slope = (len > 0 && usInv !== "" && dsInv !== "")
+        ? (Number(usInv) - Number(dsInv)) / Number(len) : "";
       pipes.push({
         fromId: String(fromId),
         toId: String(cell("B"+r)||""),
-        size: cell(cols.size+r),
+        size: cell("O"+r),
+        slope: slope,
         width: (rawWidth === "" || rawWidth == null) ? "" : rawWidth,
         shape: (rawShape === "" || rawShape == null)
           ? "circular" : String(rawShape).toLowerCase(),

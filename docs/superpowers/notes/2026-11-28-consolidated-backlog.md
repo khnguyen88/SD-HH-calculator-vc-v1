@@ -20,21 +20,30 @@ boxes as outstanding work.
 | Spec | Scope | Blocker |
 |---|---|---|
 | **7b** | Per-shape partial-flow lookups + rectangular JS calc | none — plan written |
-| **8a-pre** | Repair the red calculator test suite (27 of 115 failing) | none — plan written; **do this first** |
+| ~~**8a-pre**~~ | ~~Repair the red calculator test suite~~ | **DONE 2026-11-28** — 98 pass / 0 fail on `feature/spec8a-pre-test-repair` |
 | **8a** | Extract calc engine to shared module | 8a-pre |
 | **8b** | QA/QC Checker app | 8a |
 | **7c** | Partial-flow equation + process display | 7b |
 
 All five have written plans in `docs/superpowers/plans/`.
 
-Recommended order: **8a-pre → 8a → 8b**, with **7b → 7c** independently. 8a/8b is the higher-value
-track because it converts manual verification debt (items 2.3 and 2.4 below) into automated checks.
+Recommended order: ~~8a-pre~~ → **8a → 8b**, with **7b → 7c** independently. 8a/8b is the
+higher-value track because it converts manual verification debt (items 2.3 and 2.4 below) into
+automated checks.
 
-**8a-pre is not optional.** It was discovered during plan-writing that `tests/run-tests.mjs` is red
-on `main` — 27 of 115 failing, every one a stale test from the legacy-writer removal (`0be534a`) or
+**8a-pre is done.** It was discovered during plan-writing that `tests/run-tests.mjs` was red on
+`main` — 27 of 115 failing, every one a stale test from the legacy-writer removal (`0be534a`) or
 Spec 6's HGL-method drop (`898504d`). 8a's whole acceptance criterion is "existing suites hold
-steady," which means nothing against a red baseline. 8a-pre lands on **98 pass / 0 fail**, and that
+steady," which means nothing against a red baseline. 8a-pre landed on **98 pass / 0 fail**, and that
 is the figure 8a, 8b, and 7c all hold against.
+
+It also found three production bugs that no suite had caught, all now fixed on the branch:
+`readSimpleWorkbook` referenced an undefined `cols` object and crashed every golden-layout xlsx
+import (introduced by Spec 7's `1d78629`); both writers exported the golden's own 13 sample pipe
+rows and 9 sample drainage rows as phantom project data; and pipe slope imported as `0` because the
+golden derives it with a formula. The lesson for the remaining specs: the visualizer's xlsx tests
+build synthetic workbooks keyed off human-readable headers, so they take the named-header path and
+never exercise the golden-layout reader. That path had no coverage at all until #102 was repointed.
 
 **Open decision inside 7b:** digitize HDS-5 Chart 24 into CSVs, or use closed-form elliptical
 hydraulics (Ramanujan perimeter + numerical partial-area integration). The spec recommends
@@ -90,10 +99,33 @@ automatable once Spec 8b ships.
    export → import → compare cycle through `computeStructureCalc` and `calcPipeRow`. 8a-pre requires
    it to pass before any deletion is committed.
 
+   **Resolved 2026-11-28, but narrower than the spec promised.** 8a-pre shipped; the suite is
+   98 pass / 0 fail. The spec assumed #102 only needed its writer call swapped. In fact the golden
+   format cannot carry 13 of the fields it originally compared, so #102 now excludes them, each for
+   a named structural reason listed in a comment above the test. What it still proves is that every
+   *input* round-trips. It proves nothing about computed output.
+
+   **Consequence: no test currently compares a computed HGL or EGL value against a recorded
+   expectation.** Spec 8a's characterization baseline is the only planned guard. That is now a
+   single point of failure, not a redundant one.
+
 4. **K-column XLOOKUP single-match at junctions.** Design Tc may understate the controlling inflow
    at structures with 2+ inflows, overstating `i` and `Q`. Currently mitigated by a disclosure note
    on `EQUATIONS + INSTRUCTIONS`. `FILTER+MAX` trips Excel's static circular-reference detector;
    the documented future direction is a non-array `LET`+`LAMBDA` recursive evaluation. Not urgent.
+
+5. **Visualizer xlsx adapter discards pipe shape.** `visualizer/storm-drain-visualizer-dev.html`
+   ~963 sets `shape: normShape` where `normShape = normalizeShape("circular")` — hardcoded, so the
+   reader's `shape`/`width`/`barrelCount` are thrown away on every xlsx import. The adapter comment
+   still claims "Simple/Robust templates encode circular pipes only", which was true before Spec 7
+   and is false now. Latent only because the drift fixture is all-circular. Unfinished Spec 7 work;
+   found during 8a-pre and left alone to keep that spec test-only.
+
+6. **Captured-Q is written under an invert header.** The calculator's writers put captured flow in
+   `STORM DRAIN COMPS` column `AN`, which the golden labels `PIPE LOW INVERT ELEVATION` and ships
+   with a real invert value (`68.31`). Writer and reader agree, so the round-trip works — but
+   exported files show a flow value under an invert header, which will confuse any human reviewer
+   and any future QA/QC rule keyed off that column. Relevant to Spec 8b.
 
 ---
 

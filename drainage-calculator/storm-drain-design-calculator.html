@@ -751,18 +751,25 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     for(let r = 10; r <= 98; r++){
       const fromId = cell("A"+r);
       if(fromId === "" || fromId == null) continue;
-      // Spec 7 Path A: Pipe Shape at O, Width (in) at P, # at Q. All
-      // existing SDC columns at col 15+ shifted right by 3. Pre-Spec-7
+      // Spec 7 Path A: Pipe Shape at N, Size/Height at O, Width at P, # at Q
+      // — matches the golden row-8 headers and the writer at dev HTML ~6439.
+      // All existing SDC columns at col 15+ shifted right by 3. Pre-Spec-7
       // Length/USInv/DSInv (O/P/Q) → R/S/T. Angle R → U. Manning n S → V.
       // AA structure type → AD. AB rim → AE. AG/AH inflow angles → AJ/AK.
       // AK captured-Q override → AN. Jurisdiction T3 → W3.
-      const rawShape = cell("O"+r);
+      const rawShape = cell("N"+r);
       const rawWidth = cell("P"+r);
       const rawBarrels = cell("Q"+r);
+      const len = cell("R"+r), usInv = cell("S"+r), dsInv = cell("T"+r);
+      // The golden's slope column is a formula, so SheetJS hands back no value.
+      // Derive it from the inverts, which do round-trip, instead of importing 0.
+      const slope = (len > 0 && usInv !== "" && dsInv !== "")
+        ? (Number(usInv) - Number(dsInv)) / Number(len) : "";
       pipes.push({
         fromId: String(fromId),
         toId: String(cell("B"+r)||""),
-        size: cell(cols.size+r),
+        size: cell("O"+r),
+        slope: slope,
         width: (rawWidth === "" || rawWidth == null) ? "" : rawWidth,
         shape: (rawShape === "" || rawShape == null)
           ? "circular" : String(rawShape).toLowerCase(),
@@ -6493,6 +6500,25 @@ async function loadGoldenBase(){
   return XLSX.read(bytes, {type:"array", cellStyles:true, cellFormula:true, cellDates:true});
 }
 
+// The golden ships with sample rows (13 pipes on STORM DRAIN COMPS, 9 drainage
+// areas on C_FACTOR). Writers fill from the top down, so without this any row
+// the project leaves short would export as phantom data and re-import as real,
+// and a blank field on a live row would inherit the sample value underneath it.
+// Formula cells are kept: the template's own IF(...="","") guards make them
+// inert once their inputs are gone.
+function clearGoldenDataRows(ws, firstRow, lastRow){
+  if(!ws) return;
+  for(const addr of Object.keys(ws)){
+    if(addr.startsWith("!")) continue;
+    const m = /^[A-Z]+(\d+)$/.exec(addr);
+    if(!m) continue;
+    const row = Number(m[1]);
+    if(row < firstRow || row > lastRow) continue;
+    if(ws[addr] && ws[addr].f) continue;
+    delete ws[addr];
+  }
+}
+
 async function buildRobustWorkbook(){
   const wb = await loadGoldenBase();
   const sdc = wb.Sheets["STORM DRAIN COMPS"];
@@ -6502,6 +6528,8 @@ async function buildRobustWorkbook(){
     if(value === "" || value == null) return;
     ws[addr] = { t: t || "n", v: value };
   };
+
+  clearGoldenDataRows(sdc, 10, 98);
 
   state.pipes.forEach((p, i) => {
     const row = i + 10;
@@ -6534,6 +6562,8 @@ async function buildRobustWorkbook(){
   });
 
   const cf = wb.Sheets["C_FACTOR"];
+  clearGoldenDataRows(cf, 6, 88);
+
   state.drainage.forEach((d, i) => {
     const row = i + 6;
     if(row > 88) return;
@@ -6794,6 +6824,8 @@ async function buildSimpleWorkbook(){
     ws[addr] = { t: t || "n", v: value };
   };
 
+  clearGoldenDataRows(sdc, 10, 98);
+
   state.pipes.forEach((p, i) => {
     const row = i + 10;
     if(row > 98) return;
@@ -6823,6 +6855,8 @@ async function buildSimpleWorkbook(){
       }
     }
   });
+
+  clearGoldenDataRows(cf, 6, 88);
 
   state.drainage.forEach((d, i) => {
     const row = i + 6;
@@ -7395,7 +7429,8 @@ window.__sdc = { state, computeTotalFlow, computeStructureCalc, calcPipeRow, pip
   buildHglRowSheet, buildHglDetailSheet, buildFormulasReferenceSheet, buildVisualizerPayload, encodeVisualizerHandoff, VISUALIZER_HASH_MAX,
   openInVisualizer,
   MDSHA_INTENSITY, MOCO_INTENSITY, NOAA_ATLAS14, NOAA_COUNTY_LIST, INLET_STRUCTURES,
-  kAhFromAngle, resolveStructureCategory, STRUCTURE_CATALOG };
+  kAhFromAngle, resolveStructureCategory, STRUCTURE_CATALOG,
+  buildRobustWorkbook, buildSimpleWorkbook };
 
 })();
 

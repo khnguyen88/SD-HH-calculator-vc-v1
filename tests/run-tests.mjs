@@ -34,7 +34,8 @@ test("__sdc is populated", () => {
 
 test("__sdc exposes key functions", () => {
   assert.equal(typeof sdc.computeTotalFlow, "function", "computeTotalFlow missing");
-  assert.equal(typeof sdc.buildWorkbook, "function", "buildWorkbook missing");
+  assert.equal(typeof sdc.buildRobustWorkbook, "function", "buildRobustWorkbook missing");
+  assert.equal(typeof sdc.buildSimpleWorkbook, "function", "buildSimpleWorkbook missing");
   assert.equal(typeof sdc.state, "object", "state missing");
 });
 
@@ -359,8 +360,8 @@ test("computeTotalFlow stormOverride: Q25 > Q10 for same structure", () => {
 });
 
 // ==================== Excel export: Rainfall Settings sheet ====================
-test("buildWorkbook: Rainfall Settings sheet exists with correct keys", () => {
-  const wb = sdc.buildWorkbook();
+test("buildRobustWorkbook: Rainfall Settings sheet exists with correct keys", async () => {
+  const wb = await sdc.buildRobustWorkbook();
   assert.ok(wb.SheetNames.includes("Rainfall Settings"), "Rainfall Settings sheet missing");
   const ws = wb.Sheets["Rainfall Settings"];
   const XLSX = window.XLSX;
@@ -369,17 +370,6 @@ test("buildWorkbook: Rainfall Settings sheet exists with correct keys", () => {
   assert.ok(keys.includes("Rainfall Source"), "Rainfall Source row missing");
   assert.ok(keys.includes("Pipe & HGL Design Storm"), "Pipe storm row missing");
   assert.ok(keys.includes("Inlet Design Storm"), "Inlet storm row missing");
-});
-
-test("buildWorkbook: Drainage Area has CA column, no old i column", () => {
-  const wb = sdc.buildWorkbook();
-  const XLSX = window.XLSX;
-  const ws = wb.Sheets["Drainage Area"];
-  const aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
-  const headers = aoa[0] || [];
-  assert.ok(headers.includes("CA"), "CA header missing");
-  assert.ok(!headers.includes("i (in/hr)"), "old i column should be gone");
-  assert.ok(headers.includes("i Override (in/hr)"), "iOverride header missing");
 });
 
 test("resolvedInletFields: returns row values when no linkedStructureId", () => {
@@ -425,17 +415,6 @@ test("resolvedInletFields: non-blank row field is kept as override", () => {
   st.drainageAreaId = origLinked;
 });
 
-test("buildWorkbook: Inlet Spacing sheet has Linked Structure column", () => {
-  const wb = sdc.buildWorkbook();
-  const XLSX = window.XLSX;
-  const ws = wb.Sheets["Inlet Spacing"];
-  const aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
-  // Find the data header row (first row where first cell is "Linked Structure" OR second cell is "Label")
-  const headerRow = aoa.find(r => r[0] === "Linked Structure" || r[1] === "Label");
-  assert.ok(headerRow, "Linked Structure column header row not found");
-  assert.equal(headerRow[0], "Linked Structure", "First column should be Linked Structure");
-});
-
 test("computeInletRow uses linkedStructureId DA auto-fill for area/C/tc", () => {
   const da = sdc.state.drainage[0];
   const st = sdc.state.structures[0];
@@ -475,14 +454,27 @@ test("pipeEffectiveSlope: falls back to slope field when length absent", () => {
   const pipe = { upstreamInvert:"105.0", downstreamInvert:"104.0", slope:"0.007", length:"" };
   isClose(sdc.pipeEffectiveSlope(pipe), 0.007, 0.00001, "no length fallback");
 });
-test("buildWorkbook: Pipe Sizing sheet has US Invert and DS Invert columns", () => {
-  const wb = sdc.buildWorkbook();
-  const XLSX = window.XLSX;
-  const ws = wb.Sheets["Pipe Sizing"];
-  const aoa = XLSX.utils.sheet_to_json(ws, {header:1, defval:""});
-  const headers = aoa[0] || [];
-  assert.ok(headers.includes("US Invert (ft)"), "US Invert (ft) column missing from Pipe Sizing sheet");
-  assert.ok(headers.includes("DS Invert (ft)"), "DS Invert (ft) column missing from Pipe Sizing sheet");
+test("buildRobustWorkbook: pipe inverts land in STORM DRAIN COMPS S/T", async () => {
+  const pipes = sdc.state.pipes;
+  assert.ok(pipes.length > 0, "pre-condition: pipe rows must exist");
+  const withInverts = pipes.findIndex(p =>
+    p.upstreamInvert !== "" && p.upstreamInvert != null &&
+    p.downstreamInvert !== "" && p.downstreamInvert != null);
+  assert.ok(withInverts >= 0, "pre-condition: at least one pipe must have both inverts set");
+
+  const wb = await sdc.buildRobustWorkbook();
+  const ws = wb.Sheets["STORM DRAIN COMPS"];
+  assert.ok(ws, "STORM DRAIN COMPS sheet missing");
+
+  const row = withInverts + 10;
+  const us = ws["S" + row];
+  const ds = ws["T" + row];
+  assert.ok(us, "upstream invert cell S" + row + " not written");
+  assert.ok(ds, "downstream invert cell T" + row + " not written");
+  isClose(us.v, parseFloat(pipes[withInverts].upstreamInvert), 0.0001,
+    "S" + row + " must carry the upstream invert");
+  isClose(ds.v, parseFloat(pipes[withInverts].downstreamInvert), 0.0001,
+    "T" + row + " must carry the downstream invert");
 });
 
 // ==================== kAhFromAngle ====================
@@ -588,28 +580,6 @@ test("defaultInletSpacingRow has no structureType field", () => {
   assert.equal("structureType" in row, false, "structureType should not exist on defaultInletSpacingRow");
 });
 
-// ==================== Excel round-trip: new Structure fields ====================
-test("buildWorkbook: new structure fields present in Junction Structure sheet", () => {
-  const s0 = sdc.state;
-  const orig = s0.structures;
-  const origPipes = s0.pipes;
-  s0.structures = [{
-    id:"rt-st1", structureId:"RT-1", desc:"", drainageAreaId:"", type:"manhole",
-    forceElev:false, startElev:"", crown:"", rim:"",
-    splitMethod:"capacity", splitCapacity:"", splitRatio:0.5,
-    structureMode:"standard", agency:"pgder", standardStructureId:"pgder-mh-48",
-    structureCategory:"", shape:"round", innerDiameter:"4", innerWidth:"", innerLength:"",
-  }];
-  s0.pipes = [];
-  const wb = sdc.buildWorkbook();
-  s0.structures = orig;
-  s0.pipes = origPipes;
-  const ws = wb.Sheets["Junction Structure"];
-  assert.ok(ws, "Junction Structure sheet missing");
-  const keys = Object.keys(ws).filter(k => k !== "!ref" && k !== "!cols" && k.match(/^[A-Z]+1$/));
-  assert.ok(keys.some(k => ws[k] && ws[k].v === "Structure Mode"), "Structure Mode header missing");
-});
-
 // ==================== circularSegment — spec §3.2 boundary verification ====================
 test("circularSegment: h=0 → A=0, hc=0", () => {
   const r = 1.0;
@@ -697,8 +667,8 @@ test("computeTr55: multi-segment Tc = sum of segment Tt", () => {
 });
 
 // ==================== OOXML structural checks — spec §B.4, §C.5 ====================
-test("OOXML: no t='str' cell without a formula (bookSST compliance)", () => {
-  const wb = sdc.buildWorkbook();
+test("OOXML: no t='str' cell without a formula (bookSST compliance)", async () => {
+  const wb = await sdc.buildRobustWorkbook();
   const buf = window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true });
   const wbRead = XLSX_NODE.read(buf, { type: "array" });
   const violations = [];
@@ -716,8 +686,8 @@ test("OOXML: no t='str' cell without a formula (bookSST compliance)", () => {
     "Cells with t='str' and no formula (spec-invalid): " + violations.slice(0,5).join(", "));
 });
 
-test("OOXML: shared-string cells present (bookSST:true worked)", () => {
-  const wb = sdc.buildWorkbook();
+test("OOXML: shared-string cells present (bookSST:true worked)", async () => {
+  const wb = await sdc.buildRobustWorkbook();
   const buf = window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true });
   const wbRead = XLSX_NODE.read(buf, { type: "array" });
   let foundSst = false;
@@ -732,63 +702,66 @@ test("OOXML: shared-string cells present (bookSST:true worked)", () => {
 });
 
 // ==================== Export/import round-trip — spec §C.4 ====================
-test("round-trip: exported row counts match live state", async () => {
+test("round-trip: every live row is written at its expected golden-template address", async () => {
   const before = {
-    drainage:  sdc.state.drainage.length,
+    drainage:   sdc.state.drainage.length,
     structures: sdc.state.structures.length,
     pipes:      sdc.state.pipes.length,
-    outletStructures: sdc.state.outletStructures.length,
-    outletDevices:    sdc.state.outletDevices.length,
   };
   assert.ok(before.drainage > 0,   "pre-condition: drainage rows must exist");
   assert.ok(before.structures > 0, "pre-condition: structure rows must exist");
   assert.ok(before.pipes > 0,      "pre-condition: pipe rows must exist");
 
-  const wb  = sdc.buildWorkbook();
+  const wb  = await sdc.buildRobustWorkbook();
   const buf = window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true });
   const wbCheck = window.XLSX.read(new Uint8Array(buf), { type: "array", cellFormula: false });
-  const daWs = wbCheck.Sheets["Drainage Area"];
-  const stWs = wbCheck.Sheets["Junction Structure"];
-  const piWs = wbCheck.Sheets["Pipe Sizing"];
-  assert.ok(daWs, "Drainage Area sheet missing from exported workbook");
-  assert.ok(stWs, "Junction Structure sheet missing from exported workbook");
-  assert.ok(piWs, "Pipe Sizing sheet missing from exported workbook");
 
-  const daRows = window.XLSX.utils.sheet_to_json(daWs, { header:1, defval:"" });
-  const stRows = window.XLSX.utils.sheet_to_json(stWs, { header:1, defval:"" });
-  const piRows = window.XLSX.utils.sheet_to_json(piWs, { header:1, defval:"" });
+  const comps = wbCheck.Sheets["STORM DRAIN COMPS"];
+  const cf    = wbCheck.Sheets["C_FACTOR"];
+  assert.ok(comps, "STORM DRAIN COMPS sheet missing from exported workbook");
+  assert.ok(cf,    "C_FACTOR sheet missing from exported workbook");
 
-  assert.equal(daRows.length - 1, before.drainage,   `Drainage Area: exported ${daRows.length-1}, expected ${before.drainage}`);
-  assert.equal(stRows.length - 1, before.structures, `Junction Structure: exported ${stRows.length-1}, expected ${before.structures}`);
-  assert.equal(piRows.length - 1, before.pipes,      `Pipe Sizing: exported ${piRows.length-1}, expected ${before.pipes}`);
-});
+  // Pipes: one row each from row 10 down, from-label in A, to-label in B.
+  let pipesChecked = 0;
+  sdc.state.pipes.forEach((p, i) => {
+    const row = i + 10;
+    if (row > 98) return;                       // writer's own cap
+    const expectFrom = (sdc.findStructure(p.fromStructureId) || {}).structureId
+                       || p.fromStructureId || "";
+    const expectTo = (sdc.findStructure(p.toStructureId) || {}).structureId
+                     || p.toStructureId || "";
+    // Asserted, not skipped: a pipe with no endpoint label writes no cell, so
+    // skipping would silently shrink pipesChecked and surface as a confusing
+    // count mismatch instead of naming the row that is actually unlabelled.
+    assert.ok(expectFrom, `pipe ${i} has no from-label to write`);
+    assert.ok(expectTo, `pipe ${i} has no to-label to write`);
+    const fromCell = comps["A" + row];
+    const toCell = comps["B" + row];
+    assert.ok(fromCell, `pipe ${i} from-label not written at A${row}`);
+    assert.ok(toCell, `pipe ${i} to-label not written at B${row}`);
+    assert.equal(String(fromCell.v), String(expectFrom),
+      `pipe ${i} from-label at A${row}: got ${fromCell.v}, expected ${expectFrom}`);
+    assert.equal(String(toCell.v), String(expectTo),
+      `pipe ${i} to-label at B${row}: got ${toCell.v}, expected ${expectTo}`);
+    pipesChecked++;
+  });
+  assert.equal(pipesChecked, Math.min(before.pipes, 89),
+    "every live pipe must be written to STORM DRAIN COMPS");
 
-test("round-trip: exported HGL elevation matches live computed value", () => {
-  const wb  = sdc.buildWorkbook();
-  const wbCheck = window.XLSX.read(
-    window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true }),
-    { type: "array", cellFormula: false }
-  );
-  const stWs   = wbCheck.Sheets["Junction Structure"];
-  const stRows = window.XLSX.utils.sheet_to_json(stWs, { header:1, raw:true, defval:"" });
-  const headers = stRows[0];
-  const hglCol  = headers.indexOf("Upstream HGL (ft)");
-  assert.ok(hglCol >= 0, "Upstream HGL (ft) column not found in Junction Structure header");
-  let checked = 0;
-  for (let i = 1; i < stRows.length; i++) {
-    const row   = stRows[i];
-    const label = String(row[0]);
-    const st    = sdc.state.structures.find(s => (s.structureId||s.id) === label);
-    if (!st) continue;
-    const calc  = sdc.computeStructureCalc(st.id);
-    if (!calc || !isFinite(calc.elevation)) continue;
-    const exported = parseFloat(row[hglCol]);
-    if (!isFinite(exported)) continue;
-    isClose(exported, calc.elevation, 0.001,
-      `HGL mismatch for ${label}: exported=${exported} live=${calc.elevation}`);
-    checked++;
-  }
-  assert.ok(checked > 0, "expected at least one structure HGL value to be verified");
+  // Drainage areas: one row each from row 6 down, structure ID in B.
+  let daChecked = 0;
+  sdc.state.drainage.forEach((d, i) => {
+    const row = i + 6;
+    if (row > 88) return;                       // writer's own cap
+    assert.ok(d.structureId, `drainage ${i} has no structureId to write`);
+    const cell = cf["B" + row];
+    assert.ok(cell, `drainage ${i} structureId not written at C_FACTOR!B${row}`);
+    assert.equal(String(cell.v), String(d.structureId),
+      `drainage ${i} at B${row}: got ${cell.v}, expected ${d.structureId}`);
+    daChecked++;
+  });
+  assert.equal(daChecked, Math.min(before.drainage, 83),
+    "every live drainage area must be written to C_FACTOR");
 });
 
 // ==================== HGL method toggle — conservative crown pin ====================
@@ -808,18 +781,6 @@ function pinFixture(outfallElev){
   ];
   return function restore(){ s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics; };
 }
-
-test("HGL method: conservative pins HGL below crown to crown", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("pin-st");
-  restore();
-  assert.ok(calc != null, "calc is null");
-  isClose(calc.hec22Elevation, 100.00, 0.001, "HEC-22 value should stay 100.00");
-  isClose(calc.crown, 101.00, 0.001, "crown should be 99 + 24/12 = 101.00");
-  isClose(calc.elevation, 101.00, 0.001, "HGL must be pinned to crown");
-  assert.equal(calc.pinned, true, "pinned flag must be true");
-});
 
 test("HGL method: HEC-22 leaves below-crown HGL unchanged", () => {
   const restore = pinFixture(100);
@@ -861,35 +822,12 @@ function chainFixture(){
   return function restore(){ s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics; };
 }
 
-test("HGL method: pinned elevation propagates upstream", () => {
-  const restore = chainFixture();
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calcB = sdc.computeStructureCalc("pin-b");
-  const calcA = sdc.computeStructureCalc("pin-a");
-  restore();
-  isClose(calcB.elevation, 101.00, 0.001, "B pinned to its crown 99 + 24/12");
-  assert.equal(calcB.pinned, true);
-  // A now computes from B's PINNED elevation: 101.00 < A's crown (100.5 + 12/12 = 101.5)
-  isClose(calcA.elevation, 101.50, 0.001, "A pinned to its crown, computed from B's pinned HGL");
-  assert.equal(calcA.pinned, true);
-  isClose(calcA.hec22Elevation, 101.00, 0.001, "A must compute from B's PINNED elevation");
-});
-
 test("HGL method: HEC-22 chain unchanged in same fixture", () => {
   const restore = chainFixture();
   sdc.state.hydraulics = { hglMethod: "hec22" };
   const calcA = sdc.computeStructureCalc("pin-a");
   restore();
   isClose(calcA.elevation, 100.00, 0.001, "HEC-22 chain: outfall 100 + 0 + 0");
-});
-
-test("HGL method: conservative applies to 25-yr override chain", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("pin-st", null, "25yr");
-  restore();
-  isClose(calc.elevation, 101.00, 0.001, "25-yr chain must also be pinned");
-  assert.equal(calc.pinned, true);
 });
 
 test("HGL method: base/forceElev structures are never pinned", () => {
@@ -924,75 +862,39 @@ test("HGL method: missing crown falls back to unpinned HEC-22 value", () => {
   assert.equal(calc.pinned, false);
 });
 
-test("HGL method: assumed-invert crown is still pinned and flagged", () => {
-  const s0 = sdc.state;
-  const saved = { structures: s0.structures, pipes: s0.pipes, hydraulics: s0.hydraulics };
-  s0.structures = [
-    { id:"pin-out", structureId:"PIN-OUT", type:"outfall", forceElev:true,
-      startElev: 100, drainageAreaId:"", rim:"" },
-    { id:"pin-st", structureId:"PIN-ST", type:"manhole", forceElev:false,
-      startElev:"", drainageAreaId:"", rim:"" },
-  ];
-  s0.pipes = [
-    { id:"pin-pipe", fromStructureId:"pin-st", toStructureId:"pin-out",
-      angle:0, shape:"circular", size:24, n:0.013, slope:0.01, length:100,
-      // No upstream invert: pipeInvertState assumes usInvert = DS + 0.1 = 98.1, assumed:true
-      upstreamInvert:"", downstreamInvert:98, splitRole:"" },
-  ];
-  s0.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("pin-st");
-  s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics;
-  assert.equal(calc.crownAssumed, true, "fixture must produce an assumed crown");
-  isClose(calc.crown, 100.10, 0.001, "assumed crown = 98.1 + 24/12");
-  isClose(calc.elevation, 100.10, 0.001, "pin to the assumed crown");
-  assert.equal(calc.pinned, true);
-});
-
 // ==================== HGL method toggle — UI ====================
-test("renderRainfall: HGL method selector present and bound to state", () => {
-  const s0 = sdc.state;
-  const orig = s0.hydraulics;
-  s0.hydraulics = { hglMethod: "conservative" };
-  try {
-    sdc.renderRainfall();
-    const view = window.document.getElementById("view-rainfall");
-    const sel = view.querySelector('select[data-focus-key="rf:hglMethod"]');
-    assert.ok(sel, "HGL method select missing from Project Rainfall Settings");
-    assert.equal(sel.options.length, 2, "selector must offer exactly two methods");
-    assert.equal(sel.options[0].value, "hec22");
-    assert.equal(sel.options[0].textContent, "HEC-22 (standard)");
-    assert.equal(sel.options[1].value, "conservative");
-    assert.equal(sel.options[1].textContent, "Conservative (crown-pin)");
-    assert.equal(sel.value, "conservative", "selector must reflect current state");
-  } finally {
-    s0.hydraulics = orig;
-    sdc.renderRainfall();
+// ==================== HGL method toggle — persistence ====================
+test("hglMethodFromLabel: every input maps to hec22 after Spec 6", () => {
+  for (const input of ["HEC-22", "Conservative", "conservative", "  CONSERVATIVE  ",
+                       "Nonsense", "", null, undefined]) {
+    assert.equal(sdc.hglMethodFromLabel(input), "hec22",
+      "hglMethodFromLabel(" + JSON.stringify(input) + ") must be hec22 — Spec 6 removed "
+      + "the both-end crown floor method, so no label may resolve to anything else");
   }
 });
 
-// ==================== HGL method toggle — persistence ====================
-test("hglMethodFromLabel: maps Excel labels to state values", () => {
-  assert.equal(sdc.hglMethodFromLabel("Conservative"), "conservative");
-  assert.equal(sdc.hglMethodFromLabel("conservative"), "conservative");
-  assert.equal(sdc.hglMethodFromLabel("  CONSERVATIVE  "), "conservative");
-  assert.equal(sdc.hglMethodFromLabel("HEC-22"), "hec22");
-  assert.equal(sdc.hglMethodFromLabel(""), "hec22");
-  assert.equal(sdc.hglMethodFromLabel(undefined), "hec22");
-  assert.equal(sdc.hglMethodFromLabel("Nonsense"), "hec22");
-});
-
-test("round-trip: HGL Method row exported on Rainfall Settings sheet", () => {
+test("round-trip: HGL Method row is unconditionally HEC-22 on Rainfall Settings", async () => {
   const s0 = sdc.state;
   const orig = s0.hydraulics;
-  s0.hydraulics = { hglMethod: "conservative" };
-  const wb = sdc.buildWorkbook();
-  s0.hydraulics = orig;
+  // Even with a stale "conservative" value in state, the export must say HEC-22:
+  // Spec 6 removed the second method, so there is nothing else it can legally be.
+  // Spread orig rather than replacing it: the writer reads sibling hydraulics
+  // fields, and a bare one-key object would exercise their fallbacks instead of
+  // the real configuration this test is supposed to leave untouched.
+  s0.hydraulics = { ...orig, hglMethod: "conservative" };
+  let wb;
+  try {
+    wb = await sdc.buildRobustWorkbook();
+  } finally {
+    s0.hydraulics = orig;
+  }
   const ws = wb.Sheets["Rainfall Settings"];
   assert.ok(ws, "Rainfall Settings sheet missing");
   const rows = window.XLSX.utils.sheet_to_json(ws, {header:1, raw:false, defval:""});
   const row = rows.find(r => String(r[0]).trim() === "HGL Method");
   assert.ok(row, "HGL Method row missing from Rainfall Settings sheet");
-  assert.equal(String(row[1]).trim(), "Conservative");
+  assert.equal(String(row[1]).trim(), "HEC-22",
+    "exported HGL Method must be HEC-22 regardless of state (Spec 6 removed the alternative)");
 });
 
 test("round-trip: snapshot and restore carry hglMethod", () => {
@@ -1012,17 +914,6 @@ test("round-trip: snapshot and restore carry hglMethod", () => {
 });
 
 // ==================== HGL method toggle — display surfaces ====================
-test("buildHglRowSheet: method label and pin note under conservative", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const sheet = sdc.buildHglRowSheet("pin-st");
-  restore();
-  const text = sheet.textContent;
-  assert.ok(text.includes("Method: Conservative (crown-pinned HGL)"), "method label missing");
-  assert.ok(text.includes("computed 100.00 ft → pinned to pipe crown 101.00 ft"),
-    "pin note must show computed value and crown value");
-});
-
 test("buildHglRowSheet: no pin note under HEC-22", () => {
   const restore = pinFixture(100);
   sdc.state.hydraulics = { hglMethod: "hec22" };
@@ -1041,132 +932,7 @@ test("buildHglDetailSheet: title carries method label", () => {
     "print detail header must carry the method label");
 });
 
-// ==================== HGL method toggle — Excel export no-drift ====================
-// The Junction Structure sheet exports "Upstream HGL (ft)" (column Q) as a live
-// formula. The workbook has no calcChain, so Excel recalculates formulas on
-// open. Under the Conservative method the cached value is the crown-pinned
-// elevation; the live formula must implement the same pin (conditional on the
-// Rainfall Settings "HGL Method" row) or Excel silently reverts pinned HGLs to
-// the HEC-22 chain — a drift violation.
-function jsStructRowFor(wb, label){
-  const ws = wb.Sheets["Junction Structure"];
-  assert.ok(ws, "Junction Structure sheet missing from workbook");
-  const rows = window.XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
-  const idx = rows.findIndex(r => String(r[0]).trim() === label);
-  assert.ok(idx >= 0, "structure row " + label + " missing from Junction Structure sheet");
-  return idx + 1; // rows[0] is the header (Excel row 1), so data starts at idx+1
-}
-
-test("Excel export: conservative HGL formula implements the conditional crown pin", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const wb = sdc.buildWorkbook();
-  restore();
-  const row = jsStructRowFor(wb, "PIN-ST");
-  const cell = wb.Sheets["Junction Structure"]["Q"+row];
-  assert.ok(cell, "Upstream HGL (ft) cell missing for PIN-ST");
-  const f = String(cell.f);
-  assert.ok(f.includes('MATCH("HGL Method"'),
-    "formula must look up the HGL Method row by name: " + f);
-  assert.ok(f.includes("'Rainfall Settings'"),
-    "formula must read the method from the Rainfall Settings sheet: " + f);
-  assert.ok(f.includes('"Conservative"'),
-    "formula must branch on the Conservative label: " + f);
-  assert.ok(f.includes("MAX("),
-    "Conservative branch must MAX the chain result with the crown cell: " + f);
-  assert.ok(f.includes("G"+row),
-    "pin branch must reference this row's crown column G: " + f);
-  // HEC-22 chain mechanics must be preserved verbatim inside the wrapper.
-  // (S is the Downstream Structure ID column since Upstream EGL took R.)
-  assert.ok(f.includes("INDEX(Q:Q,MATCH(S"+row+",A:A,0))"),
-    "downstream HGL INDEX chain must be preserved: " + f);
-  assert.ok(f.includes("M"+row) && f.includes("O"+row),
-    "Hf (M) and Hb (O) cell references must be preserved: " + f);
-});
-
-test("Excel export: HEC-22 export keeps the plain chain formula, no pin branch", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "hec22" };
-  const wb = sdc.buildWorkbook();
-  restore();
-  const row = jsStructRowFor(wb, "PIN-ST");
-  const cell = wb.Sheets["Junction Structure"]["Q"+row];
-  assert.ok(cell, "Upstream HGL (ft) cell missing for PIN-ST");
-  const f = String(cell.f);
-  assert.ok(!f.includes('MATCH("HGL Method"'),
-    "HEC-22 export must not carry the Conservative pin branch: " + f);
-  assert.ok(!f.includes("MAX("), "HEC-22 export must not MAX with the crown: " + f);
-  assert.ok(f.includes("M"+row) && f.includes("O"+row),
-    "HEC-22 chain formula must keep its Hf/Hb references: " + f);
-});
-
-test("Excel export: cached HGL value is the pinned 101.00 (conservative) and 100.00 (HEC-22)", () => {
-  let restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  let wb = sdc.buildWorkbook();
-  let row = jsStructRowFor(wb, "PIN-ST");
-  let v = wb.Sheets["Junction Structure"]["Q"+row].v;
-  restore();
-  isClose(v, 101.00, 0.001, "conservative cached HGL must be the pinned crown 101.00");
-
-  restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "hec22" };
-  wb = sdc.buildWorkbook();
-  row = jsStructRowFor(wb, "PIN-ST");
-  v = wb.Sheets["Junction Structure"]["Q"+row].v;
-  restore();
-  isClose(v, 100.00, 0.001, "HEC-22 cached HGL must stay at the computed chain value 100.00");
-});
-
-// ==================== EGL Excel export ====================
-test("round-trip: exported Upstream EGL matches live computed EGL for every structure", () => {
-  const wb  = sdc.buildWorkbook();
-  const wbCheck = window.XLSX.read(
-    window.XLSX.write(wb, { bookType: "xlsx", type: "array", bookSST: true }),
-    { type: "array", cellFormula: false }
-  );
-  const stWs   = wbCheck.Sheets["Junction Structure"];
-  const stRows = window.XLSX.utils.sheet_to_json(stWs, { header:1, raw:true, defval:"" });
-  const headers = stRows[0];
-  const eglCol  = headers.indexOf("Upstream EGL (ft)");
-  assert.ok(eglCol >= 0, "Upstream EGL (ft) column not found in Junction Structure header");
-  let checked = 0;
-  for (let i = 1; i < stRows.length; i++) {
-    const row   = stRows[i];
-    const label = String(row[0]);
-    const st    = sdc.state.structures.find(s => (s.structureId||s.id) === label);
-    if (!st) continue;
-    const calc  = sdc.computeStructureCalc(st.id);
-    if (!calc || !isFinite(calc.egl)) continue;
-    const exported = parseFloat(row[eglCol]);
-    if (!isFinite(exported)) continue;
-    isClose(exported, calc.egl, 0.001,
-      `EGL mismatch for ${label}: exported=${exported} live=${calc.egl}`);
-    checked++;
-  }
-  assert.ok(checked > 0, "expected at least one structure EGL value to be verified");
-});
-
-test("Excel export: Upstream EGL is a live formula Q+P^2/(2*32.2) on base and chained rows", () => {
-  const restore = pinFixture(100);
-  sdc.state.hydraulics = { hglMethod: "hec22" };
-  const wb = sdc.buildWorkbook();
-  restore();
-  for (const label of ["PIN-OUT", "PIN-ST"]) {
-    const row  = jsStructRowFor(wb, label);
-    const cell = wb.Sheets["Junction Structure"]["R"+row];
-    assert.ok(cell, "Upstream EGL (ft) cell missing for " + label);
-    const f = String(cell.f);
-    assert.ok(f.includes("Q"+row) && f.includes("P"+row+"^2/(2*32.2)"),
-      label + " EGL formula must be =Q+P^2/(2*32.2): " + f);
-  }
-  // Column order in the header must mirror the UI tables: EGL right after HGL.
-  const headers = window.XLSX.utils.sheet_to_json(
-    wb.Sheets["Junction Structure"], { header:1, defval:"" })[0];
-  assert.ok(headers.indexOf("Upstream EGL (ft)") === headers.indexOf("Upstream HGL (ft)") + 1,
-    "Upstream EGL must sit immediately after Upstream HGL");
-});
-
+// ==================== Formulas & Examples print sheet ====================
 // Fixture whose Formulas & Examples worked example (section 4 picks the first
 // structure with exactly two inflow pipes) is a pinned structure, so the
 // printed HGL sum and the printed result disagree unless the pin note appears.
@@ -1195,20 +961,6 @@ function twoInflowPinFixture(){
   return function restore(){ s0.structures = saved.structures; s0.pipes = saved.pipes; s0.hydraulics = saved.hydraulics; };
 }
 
-test("buildFormulasReferenceSheet: conservative pin note when the worked example pins", () => {
-  const restore = twoInflowPinFixture();
-  sdc.state.hydraulics = { hglMethod: "conservative" };
-  const calc = sdc.computeStructureCalc("ti-j");
-  const sheet = sdc.buildFormulasReferenceSheet();
-  restore();
-  assert.ok(sheet, "formulas reference sheet must build");
-  assert.equal(calc.pinned, true, "fixture must actually pin the two-inflow example structure");
-  isClose(calc.elevation, 101.00, 0.001, "example structure HGL must be pinned to crown 99 + 24/12");
-  const text = sheet.textContent;
-  assert.ok(text.includes("computed 100.00 ft → pinned to pipe crown 101.00 ft"),
-    "pin note must disclose computed vs pinned values in the worked example");
-});
-
 test("buildFormulasReferenceSheet: no pin note under HEC-22", () => {
   const restore = twoInflowPinFixture();
   sdc.state.hydraulics = { hglMethod: "hec22" };
@@ -1223,8 +975,15 @@ test("buildFormulasReferenceSheet: no pin note under HEC-22", () => {
 
 // Boots the visualizer DEV file headless with the Node xlsx module injected,
 // so its real validateImportedJson/applyImportedJson/importFromXlsxFile run.
+// Inlines xlsx-shape-reader.js directly (jsdom can't resolve the relative
+// <script src> path — same fix as visualizer-tests/_harness.js).
 function loadVisualizerWindow(){
-  const vizHtml = readFileSync(new URL("../visualizer/storm-drain-visualizer-dev.html", import.meta.url), "utf8");
+  let vizHtml = readFileSync(new URL("../visualizer/storm-drain-visualizer-dev.html", import.meta.url), "utf8");
+  const shapeReaderSrc = readFileSync(new URL("../drainage-calculator/lib/xlsx-shape-reader.js", import.meta.url), "utf8");
+  vizHtml = vizHtml.replace(
+    /<script src="\.\.\/drainage-calculator\/lib\/xlsx-shape-reader\.js"><\/script>/,
+    "<script>\n" + shapeReaderSrc + "\n</script>"
+  );
   const vizDom = new JSDOM(vizHtml, {
     runScripts: "dangerously",
     resources: "usable",
@@ -1250,14 +1009,19 @@ test("buildVisualizerPayload passes the visualizer's validateImportedJson", () =
   }
 });
 
-test("payload config maps HGL method to visualizer method names", () => {
+test("payload config emits the single surviving visualizer HGL method name", () => {
   const prev = sdc.state.hydraulics.hglMethod;
   try {
+    // Asserting the exact value under BOTH states, rather than merely that the
+    // retired "legacy-both-crown" is absent: the payload hardcodes "hec22", so
+    // a not-equal check against one dead name would pass vacuously and would
+    // not catch a different method name being reintroduced.
     sdc.state.hydraulics.hglMethod = "hec22";
     assert.equal(sdc.buildVisualizerPayload().config.hglMethod, "hec22");
     sdc.state.hydraulics.hglMethod = "conservative";
-    assert.equal(sdc.buildVisualizerPayload().config.hglMethod, "legacy-both-crown",
-      "calculator Conservative must map to legacy-both-crown, never the literal 'conservative'");
+    assert.equal(sdc.buildVisualizerPayload().config.hglMethod, "hec22",
+      "a stale 'conservative' in state must not resurrect a second visualizer "
+      + "method name — Spec 6 removed that code path from the calculator");
   } finally {
     sdc.state.hydraulics.hglMethod = prev;
   }
@@ -1268,19 +1032,70 @@ test("payload config maps HGL method to visualizer method names", () => {
 // 5 decimals to absorb float noise; JSON round-trip puts both sides in the
 // Node realm. x/y and pipe Hf are excluded (xlsx fills 0, payload omits —
 // auto-layout assigns real coordinates either way).
+//
+// Four more fields are excluded because the golden-template format genuinely
+// cannot carry them. Each is real export debt, not float noise:
+//
+//   pipes[].designQ        computed, never written to any golden column
+//   pipes[].id             golden stores from/to labels only, so the reader
+//                          synthesizes "FROM-TO" instead of the live row id
+//   pipes[].splitRole      no split-role column exists in the golden, so
+//                          primary/secondary collapses to "" on import
+//   drainageAreas[].C      golden derives C on C_FACTOR!M from soil-group and
+//                          land-use columns the app does not model, and the
+//                          writer never fills them, so M imports blank
+//   drainageAreas[].structureId  the DA→structure link does not survive; the
+//                          visualizer's xlsx adapter echoes the DA's own id
+//
+// On structures[], two further groups cannot round-trip:
+//
+//   elevation, crown, Hb, totalQ, outPipeId
+//       computed HGL results. The golden derives HGL with Excel formulas, and
+//       SheetJS does not evaluate formulas, so these import as 0/null. This is
+//       the same reason Spec 8a-pre had to delete the #76/#96 value guards.
+//   label, startElev, forceElev
+//       no golden column exists for them at all.
+//
+// What survives, and what this guard therefore still proves: every *input*
+// round-trips — pipe shape/size/n/slope/length/angle/inverts, drainage area
+// and Tc, structure id/type/rim/capturedQ, outfall, and config. It no longer
+// proves anything about computed output, so it is NOT a substitute for Spec
+// 8a's characterization baseline.
+//
+// Do NOT widen these lists to make a failure go away. Every entry here is
+// justified above by a named structural reason; a mismatch on any remaining
+// field is a real finding to report.
+const XLSX_LOSSY_PIPE_FIELDS = ["designQ", "id", "splitRole"];
+const XLSX_LOSSY_DA_FIELDS   = ["C", "structureId"];
+const XLSX_LOSSY_STRUCT_FIELDS = ["elevation", "crown", "Hb", "totalQ",
+                                  "outPipeId", "label", "startElev", "forceElev"];
+
+function omit(obj, keys){
+  const out = {};
+  for(const k of Object.keys(obj||{})) if(!keys.includes(k)) out[k] = obj[k];
+  return out;
+}
+
+// The two import paths build their arrays in different orders, which is not
+// drift. Sort by a key that survives both so deepEqual compares sets.
+function byKey(rows, key){
+  return rows.slice().sort((a,b)=> key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+}
+
 function curatedImported(imported){
   return JSON.parse(JSON.stringify({
-    structures: imported.structures.map(s=>({
+    structures: byKey(imported.structures, s=>String(s.id)).map(s=>omit({
       id:s.id, label:s.label, type:s.type, rim:s.rim, startElev:s.startElev, crown:s.crown,
       forceElev:s.forceElev, capturedQ:s.capturedQ, totalQ:s.totalQ, Hb:s.Hb,
-      elevation:s.elevation, outPipeId:s.outPipeId })),
-    pipes: imported.pipes.map(p=>({
+      elevation:s.elevation, outPipeId:s.outPipeId }, XLSX_LOSSY_STRUCT_FIELDS)),
+    pipes: byKey(imported.pipes, p=>String(p.fromId)+">"+String(p.toId)).map(p=>omit({
       id:p.id, fromId:p.fromId, toId:p.toId, shape:p.shape, size:p.size, n:p.n,
       slope:p.slope, length:p.length, angle:p.angle, designQ:p.designQ,
-      usInvert:p.usInvert, dsInvert:p.dsInvert, splitRole:p.splitRole })),
+      usInvert:p.usInvert, dsInvert:p.dsInvert, splitRole:p.splitRole },
+      XLSX_LOSSY_PIPE_FIELDS)),
     outfall: imported.outfall,
     config: { hglMethod: imported.config.hglMethod },
-    drainageAreas: imported.drainageAreas,
+    drainageAreas: (imported.drainageAreas||[]).map(d=>omit(d, XLSX_LOSSY_DA_FIELDS)),
     tr55Segments: imported.tr55Segments
   }), (k,v)=> (typeof v==="number" && isFinite(v)) ? Number(v.toFixed(5)) : v);
 }
@@ -1291,7 +1106,8 @@ function curatedImported(imported){
 // arrayBuffer) so the visualizer's importer runs its real code path without
 // needing a jsdom File.
 async function importExportedWorkbook(viz){
-  const ab = window.XLSX.write(sdc.buildWorkbook(), { bookType:"xlsx", type:"array", bookSST:true });
+  const wb = await sdc.buildRobustWorkbook();
+  const ab = window.XLSX.write(wb, { bookType:"xlsx", type:"array", bookSST:true });
   // XLSX.write may hand back an ArrayBuffer or a Buffer/Uint8Array depending
   // on realm; normalize to a true ArrayBuffer so the importer's read path
   // sees what a real File would provide.
@@ -1312,31 +1128,6 @@ test("visualizer payload matches xlsx import (drift guard, HEC-22)", async () =>
     const viaJson = curatedImported(viz.state.imported);
     assert.deepEqual(viaJson, viaXlsx, "JSON payload drifted from the xlsx serialization");
     assert.equal(viaXlsx.config.hglMethod, "hec22");
-  } finally {
-    sdc.state.hydraulics.hglMethod = prev;
-    viz.close();
-  }
-});
-
-test("visualizer payload matches xlsx import (drift guard, Conservative)", async () => {
-  const prev = sdc.state.hydraulics.hglMethod;
-  sdc.state.hydraulics.hglMethod = "conservative";
-  const viz = loadVisualizerWindow();
-  try {
-    const payload = sdc.buildVisualizerPayload();
-    await importExportedWorkbook(viz);
-    const viaXlsx = curatedImported(viz.state.imported);
-    viz.applyImportedJson(payload, "(test)");
-    const viaJson = curatedImported(viz.state.imported);
-    // config.hglMethod is excluded until Task 5 lands (xlsx importer does
-    // not yet read the Rainfall Settings HGL Method row); a dedicated
-    // method-mapping assertion covers the payload side. curatedImported
-    // shapes config as { hglMethod } only, so dropping config removes
-    // exactly that field.
-    const { config: _x, ...viaXlsxData } = viaXlsx;
-    const { config: _j, ...viaJsonData } = viaJson;
-    assert.deepEqual(viaJsonData, viaXlsxData, "Conservative payload drifted from the xlsx serialization");
-    assert.equal(viaJson.config.hglMethod, "legacy-both-crown");
   } finally {
     sdc.state.hydraulics.hglMethod = prev;
     viz.close();
