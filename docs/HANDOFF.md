@@ -1,7 +1,7 @@
 # Handoff — state, next steps, verification contract
 
 Last updated: 2026-11-29, after Task 8 and the 8b prerequisite were detailed
-and three merged worktrees + their branches were cleaned up.
+and all four merged worktrees + their branches were cleaned up.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -403,15 +403,15 @@ Cleared on 2026-11-29:
   and `.../template_golden_path_B.xlsx`, and no source file referenced it. The
   handoff had read "someone's in-progress work" for several sessions; that was
   wrong.
+- The locked agent worktree `.claude/worktrees/agent-a7a70b057a0ebfee7` and its
+  branch `worktree-agent-a7a70b057a0ebfee7` are gone. The lock was unlocked
+  explicitly by the user before removal. Verified at zero commits ahead of
+  `main` and zero uncommitted work before `git worktree remove --force`, then
+  `git branch -d`. **Remaining worktrees are now: main + the `gh-pages` deploy
+  worktree at `../gh-pages-deploy`. Nothing else.**
 
 Still open:
 
-- **Locked agent worktree `.claude/worktrees/agent-a7a70b057a0ebfee7`.** Its
-  one commit (`9c7bacd`) is already in `main`, so the worktree is redundant,
-  but it is **locked** — a deliberate signal to leave it. Removing it would be
-  `git worktree unlock` then `git worktree remove --force`, then
-  `git branch -d worktree-agent-a7a70b057a0ebfee7`. Safe to do if asked, but
-  the lock means it needs explicit authorization each time.
 - **`docs/template-analysis/pass_a.json` perpetually shows `M`.** It is a
   tracked test-output artifact written by `test_extract.py:14` and its only
   content is an embedded absolute path. Every test run flips that path between
