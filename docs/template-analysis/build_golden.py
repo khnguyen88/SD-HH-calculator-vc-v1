@@ -796,6 +796,17 @@ def add_pipe_shape_columns(wb):
     ws["BI8"] = "A (sf per barrel)"
     ws["BJ8"] = "R (ft per barrel)"
     ws["BK8"] = "D_eq (in)"
+    # Spec 7b Slice B Task 4: BL = DATA3 block-start row helper.
+    # Resolves which 100-row partial-flow block on DATA3 this pipe uses.
+    #   - elliptical: MATCH "<O>x<P>" (e.g. "23x14") against DATA3!A2:A1601.
+    #     Each size repeats 100 times; MATCH exact-match lands on the first
+    #     occurrence. Block-start row = MATCH-relative-position + 1
+    #     (shift of +1 because the search range starts at row 2).
+    #   - rectangular: aspect = ROUND(O/P, 0) ∈ {1,2,3,4}; MATCH that
+    #     integer against DATA3!F2:F401 (same 100-row-block layout).
+    #     Block-start row = MATCH + 1.
+    #   - circular: no block; return "" (circular uses DATA2 either way).
+    ws["BL8"] = "DATA3 block start (per-shape)"
 
     for r in range(PIPE_DATA_ROW_START, PIPE_DATA_ROW_END + 1):
         # BK: equivalent diameter (in), shape-aware.
@@ -835,6 +846,102 @@ def add_pipe_shape_columns(wb):
         )
         ws[f"AY{r}"] = f'=IF(M{r}="","",M{r}/Q{r})'
         ws[f"AZ{r}"] = f'=BK{r}'
+
+        # ----- Spec 7b Slice B Task 4: partial-flow branch -----
+        # BL: DATA3 block-start row. MATCH returns 1-based relative position
+        # inside the search range (A2:A1601 or F2:F401). Block starts at
+        # row = relative_position + 1 (since the range starts at row 2 and
+        # each size/aspect repeats in 100-row blocks, first occurrence is
+        # the top of its block). Circular returns "".
+        ws[f"BL{r}"] = (
+            f'=IF(N{r}="elliptical",'
+            f'IFERROR(MATCH(O{r}&"x"&P{r},DATA3!$A$2:$A$1601,0)+1,""),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(MATCH(ROUND(IF(P{r}=0,"",O{r}/P{r}),0),DATA3!$F$2:$F$401,0)+1,""),'
+            f'""))'
+        )
+
+        # BC: depth ratio Y/D0. Branch on partialFlowMethod.
+        #   equivalent-d: legacy DATA2 lookup (circular/elliptical);
+        #                 rectangular → "" (spec correction 5: invalid).
+        #   per-shape-lookup: VLOOKUP a_ratio against the DATA3 block
+        #                 addressed via BL. Key = Q_per_barrel / Q_full =
+        #                 AY/W; this is the a_ratio (first-order).
+        # For elliptical the DATA3 block's a_ratio key is column C and
+        # y_ratio is column D. For rectangular, a_ratio is column H and
+        # y_ratio is column G (y_over_h at F+1=G, a_over_bh at F+2=H in the
+        # rectangular layout). But the plan calls for column-2 lookup
+        # within a $H:$I range — a_over_bh at H, r_over_h at I — so we
+        # lose y. Reverse: the rectangular range must be $G$...:$H$... with
+        # a_ratio at H (col 2) and y_ratio at G (col 1); VLOOKUP wants the
+        # key column leftmost, so we need a different layout. The correct
+        # per-shape depth lookup for rectangular uses the pair (a_ratio,
+        # y_ratio) ordered as (H, G) — but VLOOKUP's key column must be
+        # leftmost. So for rectangular depth we address G:H with the key
+        # column arrangement given by DATA3's native (y_over_h, a_over_bh)
+        # order, i.e. we cannot use VLOOKUP; INDEX+MATCH instead. Since
+        # the elliptical layout has a_over_afull at C and y_over_rise at
+        # B (col 2 of A:D), the elliptical lookup also needs INDEX+MATCH
+        # because VLOOKUP requires the key column to be first in the
+        # range. Use INDEX(y_col, MATCH(a_ratio, a_col, 1)) with sorted
+        # a-columns for approximate-match. The DATA3 CSVs ARE monotonic
+        # increasing in a_ratio per Slice A's contract.
+        ws[f"BC{r}"] = (
+            f'=IF(partialFlowMethod="equivalent-d",'
+            f'IF(N{r}="rectangular","",'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,2),"")),'
+            f'IF(N{r}="elliptical",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$B$"&BL{r}&":$B$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$C$"&BL{r}&":$C$"&(BL{r}+99)),1)),""),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$G$"&BL{r}&":$G$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$H$"&BL{r}&":$H$"&(BL{r}+99)),1)),""),'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,2),""))))'
+        )
+
+        # BD: depth ft. Use BK (shape-aware D_eq, in).
+        ws[f"BD{r}"] = f'=IFERROR(BC{r}*BK{r}/12,"")'
+
+        # BE: area ratio A/A_full. Same branching as BC. For the per-shape
+        # branch, AY/W (Q/Q_full) is used as the first-order a_ratio
+        # approximation — the true relationship is
+        # Q/Q_full = (A/A_full) * (R/R_full)^(2/3), so this treats the
+        # (R/R_full)^(2/3) factor as ~1 near design flow. The INDIRECT
+        # lookup returns the snapped a_ratio from DATA3's monotonic table,
+        # which both satisfies the Slice B contract (parallel to BC) and
+        # tolerates CSV discretization. equivalent-d is rectangular-invalid.
+        ws[f"BE{r}"] = (
+            f'=IF(partialFlowMethod="equivalent-d",'
+            f'IF(N{r}="rectangular","",'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,3),"")),'
+            f'IF(N{r}="elliptical",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$C$"&BL{r}&":$C$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$C$"&BL{r}&":$C$"&(BL{r}+99)),1)),""),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(INDEX(INDIRECT("DATA3!$H$"&BL{r}&":$H$"&(BL{r}+99)),'
+            f'MATCH(AY{r}/W{r},INDIRECT("DATA3!$H$"&BL{r}&":$H$"&(BL{r}+99)),1)),""),'
+            f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,3),""))))'
+        )
+
+        # BF: area sf (per barrel). Shape-aware denominator: rectangular =
+        # O*P/144, elliptical = PI*O*P/(4*144), circular = (BK/12)^2 * PI/4
+        # (D_eq^2 * PI/4). For the equivalent-d circular/elliptical legacy
+        # path, BE is A/D_eq^2 so A = BE * (D_eq/12)^2 (D_eq = BK).
+        # For the per-shape path, BE is A/A_full so A = BE * A_full.
+        # Branch on method to pick the right multiplier.
+        ws[f"BF{r}"] = (
+            f'=IF(partialFlowMethod="equivalent-d",'
+            f'IF(N{r}="rectangular","",'
+            f'IFERROR(BE{r}*(BK{r}/12)^2,"")),'
+            f'IF(N{r}="rectangular",'
+            f'IFERROR(BE{r}*O{r}*P{r}/144,""),'
+            f'IF(N{r}="elliptical",'
+            f'IFERROR(BE{r}*PI()*O{r}*P{r}/(4*144),""),'
+            f'IFERROR(BE{r}*PI()*(BK{r}/12)^2/4,""))))'
+        )
+
+        # BG: velocity fps. Per-barrel Q / per-barrel area. Unchanged.
+        ws[f"BG{r}"] = f'=IFERROR(AY{r}/BF{r},"")'
 
     return wb
 
