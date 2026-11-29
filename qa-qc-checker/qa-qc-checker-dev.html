@@ -434,8 +434,11 @@ details.cat > summary .tally{
     }
   });
 
-  function readWorkbook(bytes){
-    const wb = XLSX.read(bytes, { type: "array" });
+  function readWorkbook(src){
+    // Accept either raw bytes (from the file input) or a pre-parsed SheetJS
+    // workbook (from integration tests that read the file themselves).
+    const wb = (src && src.SheetNames) ? src
+             : XLSX.read(src, { type: "array" });
     const R = window.__xlsxShapeReader;
     const shape = R.detectShape(wb);
     if(shape === "robust") return R.readRobustWorkbook(wb);
@@ -721,6 +724,7 @@ details.cat > summary .tally{
 
   window.__qaqcShell = { check, render, buildPrintSheet,
                          buildReportWorkbook, getWriteOptions,
+                         readWorkbook,
                          getLastRun: () => lastRun };
 })();
 </script>
