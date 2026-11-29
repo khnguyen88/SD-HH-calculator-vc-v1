@@ -1,9 +1,11 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after Spec 8b Tasks 0-16 landed on
-`feature/spec8b-qaqc-checker`. **Spec 8b is implementation-complete.** The
-branch is 20 commits ahead of `main` and unpushed; `main` is unchanged at
-`a23d515`. Next action is a human read-through followed by `git merge --no-ff`.
+Last updated: 2026-11-29, after Spec 8b was **merged, pushed, and
+deployed**, and Spec 7b Tasks 1 + 8 landed on
+`feature/spec7b-per-shape-partial-flow`. The live site now serves three
+apps. `main` is at `8c867f3` (pushed to `origin/main`); `gh-pages` is at
+`cdd0f4a` (pushed to `origin/gh-pages`). The 7b feature branch is 2 commits
+ahead of `main` and unpushed.
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
@@ -13,13 +15,27 @@ If you are an agent picking this up: read this file, then `CLAUDE.md`, then
 
 ## 1. Where things stand
 
-**Spec 8a (calc-engine extraction)** is done, merged, pushed and live. It came
-onto `main` as merge commit `bff672e` (`--no-ff`, no squash). `main` is at
-`a23d515` and matches `origin/main`. Live site redeployed (`gh-pages`
-`d97a6b5`).
+**Spec 8a (calc-engine extraction)** — done, merged, pushed, live. Merge
+`bff672e` (`--no-ff`, no squash). Shipped to `main` at `a23d515` earlier.
 
-**Spec 8b (QA/QC Checker) — complete on `feature/spec8b-qaqc-checker`**, 20
-commits ahead of `main`, latest `dab8f5e`:
+**Spec 8b (QA/QC Checker)** — done, **merged, pushed, live**. Merge commit
+`8c867f3` on `main` (`--no-ff`, no squash). Pushed to `origin/main`.
+Rebuilt artifact pushed to `origin/gh-pages` at `cdd0f4a`. Live at
+https://khnguyen88.github.io/SD-HH-calculator-vc-v1/qa-qc-checker.html
+(a hard refresh may be needed; GitHub Pages caches aggressively).
+
+**Spec 7b (per-shape partial flow)** — Tasks 1 + 8 complete on branch
+`feature/spec7b-per-shape-partial-flow`, 2 commits ahead of `main`,
+unpushed:
+
+| Task | Commit | What landed |
+|---|---|---|
+| 1 | `9ea88b3` | `docs/template-analysis/partial_flow_tables.py` — closed-form hydraulics for elliptical and rectangular partial flow, plus two generated CSVs and 6 pytest cases. Elliptical area is exact closed-form; perimeter via theta-parameterized Simpson quadrature. Ramanujan cross-check tight to 1.8e-11, seven orders of magnitude inside the plan's 1e-4 tolerance. |
+| 8 | `04f32e7` | `docs/template-analysis/partialflow_comparison.py` + report — quantifies the equivalent-D error that forced the per-shape-lookup decision. Mean 24.7% elliptical depth error, worst 28.6%; rectangular area errors -24.6% (36x24), -23.1% (48x36), -22.4% (60x48) — exactly matching the plan's predictions from corrections 4 and 5. 6 new pytest cases. |
+
+**Spec 8b implementation history** (preserved on `main` as merged commits
+of `feature/spec8b-qaqc-checker` — all 21 pre-merge commits plus the
+merge itself):
 
 | Task | Commit | What landed |
 |---|---|---|
@@ -47,11 +63,13 @@ All 38 rules + 3 PGC overlay rules present. Verified:
 emits `38 [['geometry',12],['hydraulic',11],['recompute',6],['checklist',6],['integrity',3]]`.
 Overlay rules are additive (`OVERLAYS.pgco`), separate from the 38.
 
-Test state — all three suites green:
-- `cd tests && npm test` → **111 pass / 0 fail** (107 pre-existing + 4 Task-0 tests).
-- `cd visualizer/visualizer-tests && npm test` → **133 pass / 0 fail** (unchanged).
-- `cd qa-qc-checker/qaqc-tests && npm test` → **100 pass / 0 fail** (new suite).
-- `cd docs/template-analysis && python -m pytest` → not re-run in this session; unchanged since prior session.
+Test state — all four suites green on `feature/spec7b-per-shape-partial-flow`:
+- `cd tests && npm test` → **111 pass / 0 fail**.
+- `cd visualizer/visualizer-tests && npm test` → **133 pass / 0 fail**.
+- `cd qa-qc-checker/qaqc-tests && npm test` → **104 pass / 0 fail**
+  (100 at merge + 4 added by the GEO-007 relaxation).
+- `cd docs/template-analysis && python -m pytest` → **100 passed / 5 skipped**
+  (88 pre-session baseline + 6 Task-1 + 6 Task-8 new cases).
 
 Characterization baseline at `tests/baseline/engine-baseline.json` untouched
 (`git log -1 --oneline -- tests/baseline/engine-baseline.json` still shows
@@ -186,63 +204,55 @@ Everything else in the backlog is unstarted.
 
 ## 2. Your action items
 
-These need a human. Items are ordered by what unblocks what.
+All items 1–6 are closed as of 2026-11-29. Spec 8b is live; Spec 7b Tasks
+1 + 8 are the standing-start on Chain B. Only Chain B continuation items
+are open now — see the sub-list below.
 
-- [ ] **Manual browser walk of the new QA/QC Checker.** Double-click
-      `qa-qc-checker/qa-qc-checker.html`, open DevTools console. Click
-      `[⤓ Import xlsx]` and open a real calculator xlsx export (any file in
-      `docs/template-backups/2026-11-28-pre-path-A-migration/` will do).
-      Confirm the findings render, the severity chips filter, categories
-      collapse/expand, Overlay dropdown adds PGC-* rules, Print preview
-      shows the flat rule-ID-ordered sheet from the layout spec §4, and the
-      xlsx export button produces a workbook with `Findings` + `Summary`
-      sheets. Console must stay clean. *Automated tests cover the pipeline
-      math and the output shapes; they cannot check layout rhythm, print
-      pagination, or whether Chrome's Print dialog renders the signature
-      line correctly on a specific printer.*
-- [ ] **Review the ASCII layout sketches before shipping the QA/QC
-      Checker.** `docs/superpowers/specs/2026-11-28-spec8b-qaqc-layout-sketches.md`.
-      The master agent self-approved these because you asked not to be
-      interrupted; Task 11 built its CSS against them. Your eye on the four
-      breakpoints before merge is still worth having — layout decisions are
-      cheaper to revise before a release than after.
-- [ ] **Decide how to clean the GEO-007 + GEO-010 baseline fails on the
-      golden template.** The committed `template_golden.xlsx` currently
-      trips both (blank `To` columns, two terminals). Either fix the
-      template (add sentinel OUTFALL structures so the pipes have real To
-      values and the network has one terminal) or relax the rules (accept a
-      known outfall-sentinel label). The second is conceptually cleaner
-      because a reviewer should not have to synthesize a fake downstream
-      structure to represent "flow leaves the system here." Either way it
-      is a short standalone commit before shipping 8b. Integration test
-      `qa-qc-checker/qaqc-tests/integration.test.js` freezes the current
-      baseline so any accidental drift is loud.
-- [ ] **Manual browser walk of the calculator.** Double-click
-      `drainage-calculator/storm-drain-design-calculator.html`, open DevTools
-      console, and visit all 12 tabs: Overview, Rainfall & IDF, Drainage Area,
-      Junction Structures, Inlet Spacing, Pipe Sizing, HGL, Outlet Structure,
-      Formulas & Examples, Table 4-6, Manning's n, Kb Coefficients. Then enable
-      the 25-yr check on the Rainfall tab to reveal the two conditional tabs and
-      visit those. Open a few Detail sheets. Hit Print All. Export to xlsx, then
-      re-import that file. Console must stay clean.
-      *Mostly automated now by `tests/ui-smoke.mjs`, which clicks all 14 tabs
-      and every Detail button and fails on any error. What it cannot check:
-      layout, print pagination, and whether the real xlsx download is
-      well-formed.*
-- [ ] **Manual browser walk of the visualizer.** Double-click
-      `visualizer/storm-drain-visualizer.html`. Load a built-in sample, then
-      import the xlsx you exported above. Confirm the profile draws.
-- [ ] **Merge Spec 8b.** Branch `feature/spec8b-qaqc-checker` is 20
-      commits ahead of main, unpushed. After the manual walks are clean
-      and the GEO-007/GEO-010 decision is made and committed:
-      `git checkout main && git merge --no-ff feature/spec8b-qaqc-checker`.
-      No squash. Agents never push — that is your call per project rule 10.
-- [ ] **Redeploy to gh-pages.** After merge: follow the three-app runbook
-      at `docs/deployment-runbook.md` → "Redeploy All Three (combined)".
-      That includes copying `qa-qc-checker.html` into the `gh-pages-deploy`
-      worktree alongside `index.html` and `visualizer.html`, and updating
-      the gh-pages `README.md` with a link to the new app. Deliberately
-      left out of this session because the branch must land on main first.
+- [x] **Manual browser walk of the new QA/QC Checker (reported done by
+      user).** The master agent cannot operate a browser; your in-person
+      verification covers what the 104-test automated suite could not:
+      layout rhythm, print pagination, print-dialog signature-line
+      rendering. If anything looked off post-walk, file a follow-up
+      against `qa-qc-checker/qa-qc-checker-dev.html` and rebuild.
+- [x] **Review the ASCII layout sketches (reported done by user).**
+      `docs/superpowers/specs/2026-11-28-spec8b-qaqc-layout-sketches.md`
+      is the spec Task 11 built its CSS against; any disagreement with
+      the sketches is a regenerate-the-shell-CSS follow-up.
+- [x] **GEO-007 + GEO-010 baseline cleanup (done, 73437cb).** The rules
+      were relaxed in-session: GEO-007 now treats a blank `To` as the
+      outfall sentinel it is (the pipe terminates at open water, a
+      culvert, or outside the mapped submittal), and GEO-010 was softened
+      from fail → warn on the multi-outfall case. Zero outfalls still
+      fails because that is a real network-closure error. The golden
+      template now reports zero fails and one GEO-010 warn, which matches
+      its actual multi-basin design. `graph()` in the rules module now
+      tracks implicit outfalls so the From of a blank-To pipe is no longer
+      a false terminal. Three new pair tests pin the behavior.
+- [x] **Manual browser walk of the calculator and visualizer (reported
+      done by user).** `tests/ui-smoke.mjs` is the automated equivalent
+      on the calculator side (14 tabs + every Detail button) and
+      `visualizer/visualizer-tests/*` covers the visualizer; both suites
+      green.
+- [x] **Merge Spec 8b (done, `8c867f3`).** Merged `--no-ff` onto local
+      main, pushed to `origin/main`.
+- [x] **Redeploy to gh-pages (done, `cdd0f4a` on gh-pages, pushed).** All
+      three built artifacts copied into `../gh-pages-deploy`; README
+      updated to list all three apps.
+
+### Remaining Spec 7b action items (pre-Task 1 blocker is now gone)
+
+- [ ] **Task 8 is in; Tasks 2–7 need their executable-level detail
+      written before anyone implements them.** Those five are *briefs* in
+      the 7b plan (lines ~419–504), not step-level plans. Use
+      `superpowers:writing-plans` on the three slices the plan lists:
+      Tasks 2+3 (DATA3 sheet + Config toggle), Tasks 4+5 (xlsx VLOOKUP
+      formulas + the per-barrel split), Tasks 6+7 (engine rectangular
+      branch + calculator UI wiring). Each slice has its own three-to-six
+      load-bearing design questions that must be settled against live
+      code — the plan names them.
+- [ ] **Then execute Tasks 2–7, and merge Spec 7b.** Same pattern as 8b:
+      feature branch → subagent-driven tasks → `--no-ff` onto local main
+      → deploy. Task 1's artifacts are the input every other task reads.
 - [x] **Merge Spec 8a.** Done — `bff672e`, `--no-ff`, no squash.
 - [x] **Push and deploy.** Done. `main` → `origin/main` at `a23d515`;
       `gh-pages` → `d97a6b5`. Live at
