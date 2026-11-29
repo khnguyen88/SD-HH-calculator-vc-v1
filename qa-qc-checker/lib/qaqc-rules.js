@@ -100,6 +100,30 @@
     return cycle;
   }
 
+  /* ---- thresholds ------------------------------------------------------
+     Every number here traces to a row in
+     docs/template-analysis/qaqc-rule-citations.md. Changing one without
+     changing that row is how this app starts lying to reviewers.
+
+     Values marked "convention" are flagged in the citation table as
+     engineering-judgment numbers the citation table itself does not
+     source to a specific manual page. They are kept here, verbatim from
+     the citation table, so a reviewer has exactly one place to audit. */
+  const T = {
+    vMinWarn:       3,    // fps — MDSHA §5.3.4 B p 5-21 (desirable min)
+    vMinFail:       2,    // fps — HDS-5 convention; citation table flags as unsourced in repo PDFs
+    vMaxWarn:      10,    // fps — MCDOT §4.5.3.1 p 57 (10-yr storm)
+    vMaxFail:      15,    // fps — HDS-5 convention; citation table flags as weakly sourced
+    sizeMinWarnIn: 15,    // in — MDSHA §5.3.4 A p 5-21; MCDOT §4.3.3(f) p 48; PGCo C-19 p 4
+    sizeMinFailIn: 12,    // in — MCDOT §4.3.3(f) p 48 (RCP with waiver)
+    coverMinWarnFt: 2,    // ft — MDSHA §4.9.4 A p 4-34 (construction floor 24 in)
+    coverMinFailFt: 1,    // ft — MCDOT §4.3.3(i) p 48; PGCo G-8 p 9
+    tcMinWarnMin:   5,    // min — MDSHA §2.5.1 p 2-8; MCDOT Table 3-3 p 17; HEC-22 §9.2.2 p 158
+    hglRimWarnFt:   1,    // ft — MCDOT §4.3.1 p 41; PGCo I-2 p 10 (1 ft HGL freeboard below rim)
+    hglCrownWarnFt: 1,    // ft — MCDOT §4.3.1 p 41 (1 ft above crown is the ceiling, so 1 ft either side of crown is the design-preference window)
+    junctionDropWarnFt: 0.5, // ft — PGCo G-25 p 10 sources 2 ft; 0.5 ft warn is engineering judgment per citation table
+  };
+
   function runOne(rule, model, recomputed){
     const missing = (rule.requires || []).filter(k => {
       const probe = AVAILABILITY[k];
@@ -367,12 +391,256 @@
         }
         return out;
       } },
+
+    { id: "HYD-001", category: "hydraulic", title: "Velocity below self-cleansing minimum",
+      citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
+                  note: "Minimum velocity prevents sediment deposition." },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){
+        const out = [];
+        rc.pipes.forEach((c, i) => {
+          const v = num(c.velocity);
+          if(!Number.isFinite(v)) return;
+          const sev = v < T.vMinFail ? "fail" : (v < T.vMinWarn ? "warn" : null);
+          if(!sev) return;
+          out.push(finding(this, sev, pipeTarget(m.pipes[i]),
+            "Full-flow velocity " + v.toFixed(2) + " fps.",
+            "≥ " + T.vMinWarn.toFixed(2) + " fps", v.toFixed(2) + " fps"));
+        });
+        return out;
+      } },
+
+    { id: "HYD-002", category: "hydraulic", title: "Velocity above maximum",
+      citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
+                  note: "High velocity causes abrasion; outlet protection "
+                      + "or energy dissipation is required." },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){
+        const out = [];
+        rc.pipes.forEach((c, i) => {
+          const v = num(c.velocity);
+          if(!Number.isFinite(v)) return;
+          const sev = v > T.vMaxFail ? "fail" : (v > T.vMaxWarn ? "warn" : null);
+          if(!sev) return;
+          out.push(finding(this, sev, pipeTarget(m.pipes[i]),
+            "Full-flow velocity " + v.toFixed(2)
+              + " fps — confirm abrasion resistance and energy dissipation.",
+            "≤ " + T.vMaxWarn.toFixed(2) + " fps", v.toFixed(2) + " fps"));
+        });
+        return out;
+      } },
+
+    { id: "HYD-003", category: "hydraulic", title: "Pipe smaller than the mainline minimum",
+      citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
+                  note: "Minimum size for maintenance access and "
+                      + "clog resistance." },
+      requires: ["pipes", "size"],
+      eval(m){
+        const out = [];
+        for(const p of m.pipes){
+          const d = sizeIn(p);
+          if(!Number.isFinite(d)) continue;
+          const sev = d < T.sizeMinFailIn ? "fail"
+                    : (d < T.sizeMinWarnIn ? "warn" : null);
+          if(!sev) continue;
+          out.push(finding(this, sev, pipeTarget(p),
+            f2(d) + " in " + (p.shape || "circular") + " pipe.",
+            "≥ " + T.sizeMinWarnIn + " in", f2(d) + " in"));
+        }
+        return out;
+      } },
+
+    { id: "HYD-004", category: "hydraulic", title: "Full-flow capacity below design Q",
+      citation: { source: "HEC-22 v4", section: "Storm Drain Design",
+                  note: "Conduit must convey the design discharge." },
+      requires: ["pipes", "recomputed"],
+      eval(m, rc){
+        const out = [];
+        rc.pipes.forEach((c, i) => {
+          const qf = num(c.qFull), q = num(c.designQ);
+          if(!Number.isFinite(qf) || !Number.isFinite(q)) return;
+          if(qf >= q) return;
+          out.push(finding(this, "fail", pipeTarget(m.pipes[i]),
+            "Capacity " + qf.toFixed(2) + " cfs is below design Q "
+              + q.toFixed(2) + " cfs — short by "
+              + (q - qf).toFixed(2) + " cfs.",
+            "Qfull ≥ Qdesign",
+            qf.toFixed(2) + " < " + q.toFixed(2) + " cfs"));
+        });
+        return out;
+      } },
+
+    { id: "HYD-005", category: "hydraulic", title: "Cover over pipe below minimum",
+      citation: { source: "MDSHA Drainage Manual", section: "see citation table",
+                  note: "Varies by jurisdiction and loading condition; the "
+                      + "governing (most conservative) value is applied." },
+      requires: ["pipes", "structures", "invUp", "rim", "size"],
+      eval(m){
+        const rimOf = Object.create(null);
+        for(const s of m.structures) rimOf[s.structureId] = num(s.rim);
+        const out = [];
+        for(const p of m.pipes){
+          const crown = crownElev(p), rim = rimOf[p.fromId];
+          if(!Number.isFinite(crown) || !Number.isFinite(rim)) continue;
+          const cover = rim - crown;
+          const sev = cover < T.coverMinFailFt ? "fail"
+                    : (cover < T.coverMinWarnFt ? "warn" : null);
+          if(!sev) continue;
+          out.push(finding(this, sev, pipeTarget(p),
+            "Cover at " + p.fromId + " is " + cover.toFixed(2)
+              + " ft (rim " + f2(rim) + " − crown " + f2(crown)
+              + "). Confirm the loading condition behind this minimum.",
+            "≥ " + T.coverMinWarnFt.toFixed(2) + " ft",
+            cover.toFixed(2) + " ft"));
+        }
+        return out;
+      } },
+
+    { id: "HYD-006", category: "hydraulic", title: "Time of concentration below the floor",
+      citation: { source: "MDSHA Drainage Manual", section: "Rational Method",
+                  note: "A Tc floor prevents the intensity curve from being "
+                      + "read in its unreliable short-duration region." },
+      requires: ["drainage", "tc"],
+      eval(m){
+        const out = [];
+        for(const d of m.drainage){
+          const tc = num(d.tc);
+          if(!Number.isFinite(tc)) continue;
+          if(tc < T.tcMinWarnMin){
+            out.push(finding(this, "warn", structTarget(d),
+              "Tc = " + tc.toFixed(2) + " min.",
+              "≥ " + T.tcMinWarnMin.toFixed(2) + " min",
+              tc.toFixed(2) + " min"));
+          }
+        }
+        return out;
+      } },
+
+    { id: "HYD-007", category: "hydraulic", title: "Manning's n inconsistent with the stated material",
+      citation: { source: "HEC-22 v4", section: "Table — Manning's n",
+                  note: "n outside the published band for any common storm "
+                      + "drain material." },
+      requires: ["pipes", "mannings"],
+      eval(m){
+        // No material column exists in the canonical model, so this checks
+        // that n falls inside the union of published design-value bands for
+        // common storm drain materials in MDSHA Table 4-13 (p 4-45):
+        // 0.010 (concrete laboratory low) to 0.035 (structural plate metal).
+        // A value outside that union cannot match any stated material.
+        const LO = 0.010, HI = 0.035;
+        const out = [];
+        for(const p of m.pipes){
+          const n = num(p.n);
+          if(!Number.isFinite(n)) continue;
+          if(n < LO || n > HI){
+            out.push(finding(this, "warn", pipeTarget(p),
+              "n = " + n.toFixed(4) + " is outside the published band for "
+                + "every common storm drain material.",
+              LO.toFixed(3) + " ≤ n ≤ " + HI.toFixed(3), n.toFixed(4)));
+          }
+        }
+        return out;
+      } },
+
+    { id: "HYD-008", category: "hydraulic", title: "HGL clearance below rim inadequate",
+      citation: { source: "MDSHA Drainage Manual", section: "HGL",
+                  note: "HGL must stay below the rim with freeboard; above "
+                      + "the rim means surcharge to the surface." },
+      requires: ["structures", "rim", "recomputed"],
+      eval(m, rc){
+        const out = [];
+        rc.structures.forEach((c, i) => {
+          const s = m.structures[i];
+          const rim = num(s.rim), hgl = num(c.hgl);
+          if(!Number.isFinite(rim) || !Number.isFinite(hgl)) return;
+          const clear = rim - hgl;
+          const sev = clear < 0 ? "fail"
+                    : (clear < T.hglRimWarnFt ? "warn" : null);
+          if(!sev) return;
+          out.push(finding(this, sev, structTarget(s),
+            clear < 0
+              ? "HGL " + hgl.toFixed(2) + " is above rim " + rim.toFixed(2)
+                  + " — surcharges to the surface."
+              : "HGL " + hgl.toFixed(2) + " leaves only " + clear.toFixed(2)
+                  + " ft below rim " + rim.toFixed(2) + ".",
+            "≥ " + T.hglRimWarnFt.toFixed(2) + " ft below rim",
+            clear.toFixed(2) + " ft"));
+        });
+        return out;
+      } },
+
+    { id: "HYD-009", category: "hydraulic", title: "HGL clearance below crown inadequate",
+      citation: { source: "HEC-22 v4", section: "HGL",
+                  note: "HGL above the crown indicates pressure flow." },
+      requires: ["structures", "recomputed"],
+      eval(m, rc){
+        const out = [];
+        rc.structures.forEach((c, i) => {
+          const crown = num(c.crown), hgl = num(c.hgl);
+          if(!Number.isFinite(crown) || !Number.isFinite(hgl)) return;
+          const over = hgl - crown;
+          if(over <= -T.hglCrownWarnFt) return;
+          out.push(finding(this, "warn", structTarget(m.structures[i]),
+            "HGL " + hgl.toFixed(2) + " vs crown " + crown.toFixed(2)
+              + (c.crownAssumed
+                  ? " (crown assumed — no invert stated at this structure)"
+                  : "")
+              + (over > 0 ? " — pressure flow." : "."),
+            "≥ " + T.hglCrownWarnFt.toFixed(2) + " ft below crown",
+            (over > 0 ? "+" : "") + over.toFixed(2) + " ft"));
+        });
+        return out;
+      } },
+
+    { id: "HYD-010", category: "hydraulic", title: "Junction angle rule is not the controlling-angle procedure",
+      citation: { source: "MCDOT Drainage Design Criteria", section: "§4.3.2.3",
+                  note: "MCDOT mandates the controlling-angle procedure. "
+                      + "HEC-22's flow-weighted method is a documented "
+                      + "difference, not an equivalent." },
+      requires: ["config"],
+      eval(m){
+        const rule = String(m.config.junctionAngleRule || "");
+        if(rule === "smaller-loss" || rule === "controlling-angle") return [];
+        return [finding(this, "warn", projectTarget(),
+          "Junction angle rule is \"" + rule + "\". MCDOT §4.3.2.3 mandates "
+            + "the controlling-angle procedure; a flow-weighted kAh will not "
+            + "match a MoCo review.",
+          "controlling-angle (smaller-loss)", rule || "(unset)")];
+      } },
+
+    { id: "HYD-011", category: "hydraulic", title: "Invert drop at structure exceeds the drop-structure threshold",
+      citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
+                  note: "A drop beyond the threshold requires a drop "
+                      + "structure or energy dissipation." },
+      requires: ["pipes", "invUp", "invDn"],
+      eval(m){
+        const { out: adj } = graph(m);
+        const res = [];
+        for(const p of m.pipes){
+          const inDn = num(p.dsInvert);
+          if(!Number.isFinite(inDn)) continue;
+          for(const d of (adj[p.toId] || [])){
+            const outUp = num(d.usInvert);
+            if(!Number.isFinite(outUp)) continue;
+            const drop = inDn - outUp;
+            if(drop <= T.junctionDropWarnFt) continue;
+            res.push(finding(this, "warn", structTarget({ structureId: p.toId }),
+              "Inbound invert " + inDn.toFixed(2) + " drops "
+                + drop.toFixed(2) + " ft to outbound invert "
+                + outUp.toFixed(2) + " — confirm a drop structure or "
+                + "energy dissipation is provided.",
+              "≤ " + T.junctionDropWarnFt.toFixed(2) + " ft without a drop structure",
+              drop.toFixed(2) + " ft"));
+          }
+        }
+        return res;
+      } },
   ];
 
   const OVERLAYS = { none: [] };
 
   const api = { CATALOG_VERSION, rules, run, runOne,
-                AVAILABILITY, OVERLAYS, _num: num };
+                AVAILABILITY, OVERLAYS, THRESHOLDS: T, _num: num };
   if(typeof window !== "undefined") window.__qaqcRules = api;
   if(typeof module !== "undefined" && module.exports) module.exports = api;
 })();
