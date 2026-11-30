@@ -453,16 +453,24 @@ intend them to, you broke something.**
 
 ```bash
 # Each line from the repo root; each suite must be run from its own directory.
-cd tests && npm test                          # => 107 pass / 0 fail
+cd tests && npm test                          # => 120 pass / 0 fail
 cd visualizer/visualizer-tests && npm test    # => 133 pass / 0 fail
-cd docs/template-analysis && python -m pytest  # => 88 passed / 5 skipped
+cd qa-qc-checker/qaqc-tests && npm test       # => 104 pass / 0 fail
+cd docs/template-analysis && python -m pytest  # => 128 passed / 5 skipped
+
+# After running the Python + Node suites, the working tree stays clean:
+git status --porcelain docs/template-analysis/pass_a.json docs/template_wip_new.xlsx
+# must be empty
+git status --porcelain qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx
+# must be empty
 ```
 
 The pytest run emits a `WIP SHA drift at session start` warning. That is
 expected and pre-existing: the Spec-1 fixtures rewrite
-`docs/template_wip_new.xlsx` in place, so the file is dirty in git after any
-test run. Do not "fix" it by re-pinning the SHA, and do not commit that file
-as a side effect of running tests.
+`docs/template_wip_new.xlsx` in place during the session. The
+session-teardown restore added 2026-11-30 brings WIP back to its
+on-disk-pre-session bytes, so `git status --porcelain` for WIP is empty
+after `pytest` exits.
 
 Breakdown of the 107:
 
@@ -674,20 +682,19 @@ Cleared on 2026-11-30:
   doc reference in `qaqc-checker-guide.md` described a limitation
   already fixed in `73437cb` and has been rewritten. History retains
   the bytes if ever needed.
+- `docs/template-analysis/pass_a.json` no longer flips between worktrees.
+  `extract.py` now emits `source` as a repo-relative POSIX path
+  (`docs/template_wip_new_pre-repair.xlsx`). Regression pinned by
+  `test_source_is_repo_relative_path`.
+- `docs/template_wip_new.xlsx` is no longer dirty after `pytest`. The
+  session-start snapshot fixture in `conftest.py` now yields +
+  shutil-copies the snapshot back over WIP at session teardown. Spec-1
+  contract preserved (repair.py still overwrites during the session).
+  `WIP_SHA256` drift signal retained.
+- `qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx`
+  regenerated against the post-K10 golden; planted-defect rule-trip
+  parity verified by the integration suite.
 
 Still open:
 
-- **`docs/template-analysis/pass_a.json` perpetually shows `M`.** It is a
-  tracked test-output artifact written by `test_extract.py:14` and its only
-  content is an embedded absolute path. Every test run flips that path between
-  whichever worktree ran it. Fix candidate (not authorized): rewrite the path
-  as relative to the repo root when the artifact is written, so running the
-  suite stops dirtying a tracked file. One-line change in `test_extract.py`,
-  plus re-commit the regenerated `pass_a.json` once.
-- **`docs/template_wip_new.xlsx` is modified in place by running the template
-  test suite** — `conftest.py:3` says so outright, and `conftest.py` warns
-  about SHA drift at session start because of it. This matters when
-  regenerating the golden: build from the *committed* WIP bytes
-  (`git show HEAD:docs/template_wip_new.xlsx`) or you will bake test-run drift
-  into a deployed artifact. The `a23d515` regeneration did exactly that and
-  verified the result differed from the previous golden by exactly 2 cells.
+- (none on the xlsx/test-dirty axis as of 2026-11-30).

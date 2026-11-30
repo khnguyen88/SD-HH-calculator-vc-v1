@@ -14,6 +14,12 @@ from pathlib import Path
 
 import openpyxl
 
+# Repo-root sentinel: pass_a.json must record the Pass A source as a
+# repo-relative POSIX path so the artifact stops flipping between
+# worktrees. REPO_ROOT walks up from this file; adjust if extract.py
+# ever moves.
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
 # Heuristic sheet-ref match. Group 1 catches quoted names (Excel quotes any
 # sheet name with special chars, spaces, or digit-first). Group 2 catches
 # bareword names starting with a letter/underscore. Unquoted digit-leading
@@ -86,7 +92,7 @@ def main(src, dst):
     sheets = [scan_sheet(wb[n], set(names)) for n in names]
     broken, dups = scan_defined_names(wb)
     out = {
-        "source": str(src),
+        "source": Path(src).resolve().relative_to(REPO_ROOT).as_posix(),
         "sheet_count": len(names),
         "sheets": sheets,
         "broken_defined_names": broken,

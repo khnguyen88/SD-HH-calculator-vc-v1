@@ -37,8 +37,12 @@ _WIP_SNAPSHOT_HOLDER = {}
 
 @pytest.fixture(scope="session", autouse=True)
 def _wip_snapshot(tmp_path_factory):
-    # Autouse: materialised before any other fixture in the session. Captures
-    # the WIP bytes before Spec-1's repaired_wb fixture can clobber them.
+    # Autouse: materialised before any other fixture in the session.
+    # Captures the WIP bytes before Spec-1's repaired_wb fixture can
+    # clobber them. At session teardown, restores WIP from the snapshot
+    # so the on-disk file matches git again (openpyxl's xlsx-as-zip
+    # output is not byte-stable across runs, which would otherwise
+    # leave WIP perpetually dirty).
     snap_dir = tmp_path_factory.mktemp("wip_snap")
     snap = snap_dir / "template_wip_new.xlsx"
     shutil.copy(WIP, snap)
@@ -53,7 +57,12 @@ def _wip_snapshot(tmp_path_factory):
         )
 
     _WIP_SNAPSHOT_HOLDER["path"] = snap
-    return snap
+    yield snap
+    # Teardown: restore the original bytes so the suite leaves a clean
+    # working tree. The Spec-1 contract (repair.py overwrites WIP
+    # during the session) is preserved — this only reverts after
+    # everything has run.
+    shutil.copy(snap, WIP)
 
 
 @pytest.fixture(scope="session")

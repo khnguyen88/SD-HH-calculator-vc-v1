@@ -50,3 +50,16 @@ def test_broken_defined_names_reported():
     names = {b["name"] for b in broken}
     assert "_DUR1" in names
     assert "_INT1" in names
+
+
+def test_source_is_repo_relative_path():
+    """pass_a.json's `source` field must be a POSIX-style path relative
+    to the repo root, not an absolute path. Absolute paths flip between
+    worktrees and perpetually dirty the file in git. The expected value
+    is the committed pre-repair backup used as the Pass A input.
+    """
+    data = run_extract()
+    src = data["source"]
+    assert src == "docs/template_wip_new_pre-repair.xlsx", (
+        f"source is {src!r}; expected 'docs/template_wip_new_pre-repair.xlsx'"
+    )
