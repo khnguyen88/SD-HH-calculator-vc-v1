@@ -1028,8 +1028,12 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       // Area and hydraulic radius use true closed-conduit geometry; the
       // equivDiamIn field matches the xlsx BK formula (2BH/(B+H)) for
       // callers that need a single diameter-like scalar for display.
+      // Dimension defaulting (2026-11-30): if only one of {w,h} is
+      // finite, copy it to the other. Mirrors template BM/BN behavior.
       const parts = String(row.size||"").toLowerCase().split(/x/);
-      const w = parseFloat(parts[0]), h = parseFloat(parts[1]);
+      let w = parseFloat(parts[0]), h = parseFloat(parts[1]);
+      if(!isFinite(w) && isFinite(h)) w = h;
+      if(!isFinite(h) && isFinite(w)) h = w;
       if(!isFinite(w) || !isFinite(h) || w<=0 || h<=0) return null;
       const areaSf = (w*h)/144;
       const perimeterFt = 2*(w+h)/12;
@@ -1041,9 +1045,23 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     } else {
       // elliptical (default; also covers blank/unknown shape for backwards
       // compatibility with legacy rows that only recorded span/rise).
+      // Dimension defaulting (2026-11-30): if only one axis is finite,
+      // copy it to the other. Equal-axis degenerates to a circle below.
       const parts = String(row.size||"").toLowerCase().split(/x/);
-      const span = parseFloat(parts[0]), rise = parseFloat(parts[1]);
-      if(!isFinite(span) || !isFinite(rise)) return null;
+      let span = parseFloat(parts[0]), rise = parseFloat(parts[1]);
+      if(!isFinite(span) && isFinite(rise)) span = rise;
+      if(!isFinite(rise) && isFinite(span)) rise = span;
+      if(!isFinite(span) || !isFinite(rise) || span<=0 || rise<=0) return null;
+      // An ellipse with equal axes IS a circle. ellipticalLookup only
+      // covers HDS-5 Chart 24 non-circular sizes, so the explicit
+      // circular-fallback is required for this degenerate case.
+      if(span === rise){
+        return {
+          areaSf: circularAreaSf(span),
+          equivDiamIn: span,
+          hydraulicRadiusFt: (span/12) / 4,
+        };
+      }
       const look = ellipticalLookup(span, rise);
       if(!look) return null;
       return {
