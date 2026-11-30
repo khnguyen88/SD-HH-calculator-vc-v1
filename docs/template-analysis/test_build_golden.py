@@ -902,3 +902,23 @@ def test_invariants_builder_idempotent(golden_built_twice):
                         f"idempotency drift on {sheet}!{ws1.cell(row=r,column=c).coordinate}: "
                         f"{v1!r} vs {v2!r}"
                     )
+
+
+def test_k_column_is_non_array_add_pattern(golden_built):
+    """K must not use the XLOOKUP-with-IF-mask-and-array-add pattern that
+    returns #NAME? in Excel 365. See docs/superpowers/plans/
+    2026-11-30-k10-xlookup-fix.md for the diagnostic.
+    """
+    sdc = golden_built["STORM DRAIN COMPS"]
+    for r in range(10, 99):
+        f = sdc.cell(row=r, column=11).value
+        assert f is not None, f"K{r} empty"
+        assert "XLOOKUP" not in f, (
+            f"K{r} still uses XLOOKUP ({f!r}); expected INDEX/MATCH"
+        )
+        assert "INDEX($K$10:$K$98+$AA$10:$AA$98" in f, (
+            f"K{r} is not the expected INDEX/MATCH pattern ({f!r})"
+        )
+        assert f"MATCH(A{r},$B$10:$B$98,0)" in f, (
+            f"K{r} MATCH clause malformed ({f!r})"
+        )

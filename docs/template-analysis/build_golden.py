@@ -1071,6 +1071,22 @@ def add_pipe_shape_columns(wb):
             f'=IF(OR(W{r}="",Q{r}="",BI{r}="",BI{r}=0),"",W{r}/Q{r}/BI{r})'
         )
 
+        # K: "governing Time to Inlet" — max of this pipe's E
+        # (own inlet time) or any upstream (K + Time-in-Pipe at AA)
+        # that drains into this pipe's "From" structure. Previous
+        # XLOOKUP + IF-mask + array-add return returned #NAME? in
+        # Excel 365 even with iterative calc enabled. Replaced with
+        # a non-array-add INDEX/MATCH pattern. The IF-mask that
+        # excluded the current row is dropped; A=B (pipe drains into
+        # itself) is a user data error better flagged by a GEO-*
+        # rule than wrapped into every K cell.
+        ws[f"K{r}"] = (
+            f'=IF(E{r}="","",'
+            f'MAX(E{r},'
+            f'IFERROR(INDEX($K$10:$K$98+$AA$10:$AA$98,'
+            f'MATCH(A{r},$B$10:$B$98,0)),E{r})))'
+        )
+
         # ----- Spec 7b Slice B Task 4: partial-flow branch -----
         # BL: DATA3 block-start row. MATCH returns 1-based relative position
         # inside the search range (A2:A1601 or F2:F401). Block starts at
