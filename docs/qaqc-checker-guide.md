@@ -78,18 +78,12 @@ check the citation first.
 
 ## Known limitations
 
-- **Outfall termination (`GEO-007`, `GEO-010`).** On a file whose terminal
-  pipes have a blank **To Structure** column and whose outfalls are implicit
-  (no sentinel structure row), these two rules currently FAIL. The committed
-  reference file `docs/template-backups/2026-11-28-pre-path-A-migration/template_golden.xlsx`
-  reproduces this. Two acceptable resolutions:
-  1. Add a sentinel `OUTFALL` structure row to the template and point each
-     terminal pipe's **To** column at it.
-  2. Teach `GEO-007` / `GEO-010` to recognise a documented outfall sentinel
-     token as valid termination.
-
-  Either is a template/schema decision, not a rule-threshold decision. Flag
-  the finding to the reviewer rather than suppressing it.
+- **Outfall termination (`GEO-007`, `GEO-010`).** Blank **To Structure**
+  on a pipe is treated as an outfall sentinel (terminating at open water,
+  a culvert, or outside the mapped submittal). `GEO-007` passes in that
+  case. `GEO-010` is `warn` on multi-outfall networks — common in
+  multi-basin designs — and only `fail`s when zero outfalls exist, which
+  is a real network-closure error. Rules relaxed in commit `73437cb`.
 
 - **Simple calculator exports → `INT-*` not evaluated.** The integrity rules
   cross-check sheets that only the robust export carries. A simple export is

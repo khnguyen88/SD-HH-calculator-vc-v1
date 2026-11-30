@@ -672,6 +672,15 @@ Cleared on 2026-11-29:
   `git branch -d`. **Remaining worktrees are now: main + the `gh-pages` deploy
   worktree at `../gh-pages-deploy`. Nothing else.**
 
+Cleared on 2026-11-30:
+
+- `docs/template-backups/2026-11-28-pre-path-A-migration/` is removed
+  (6 xlsx files). Spec 7b Path A is merged, pushed, deployed, and
+  verified end-to-end; no test referenced any of the 6 files; the one
+  doc reference in `qaqc-checker-guide.md` described a limitation
+  already fixed in `73437cb` and has been rewritten. History retains
+  the bytes if ever needed.
+
 Still open:
 
 - **`docs/template-analysis/pass_a.json` perpetually shows `M`.** It is a
