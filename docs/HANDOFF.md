@@ -694,6 +694,19 @@ Cleared on 2026-11-30:
 - `qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx`
   regenerated against the post-K10 golden; planted-defect rule-trip
   parity verified by the integration suite.
+- `docs/template_wip_new_pre-repair.xlsx` archived into
+  `docs/template-archive/`. `conftest.py`, `test_extract.py`,
+  `test_robust_writer.py` docstring, and `pass_a.json` updated to the
+  new path. No behavior change.
+- Template + engine now default a missing dimension to its sibling
+  for rectangular and elliptical pipes. SDC gains hidden helpers BM
+  (effective height) and BN (effective width); BI/BJ/BK/BL read them.
+  `pipeGeometry` mirrors the defaulting; an elliptical pipe with
+  equal axes degenerates to a circle via explicit fallback (ellipt
+  Lookup does not cover equal-axis). Characterization baseline
+  unchanged at `68fc63b`. `qaqc-fixture-broken.xlsx` regenerated
+  against the BM/BN golden; 104/104 still pass. Spec:
+  `docs/superpowers/specs/2026-11-30-dim-defaulting-design.md`.
 
 Still open:
 
