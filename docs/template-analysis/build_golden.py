@@ -965,23 +965,39 @@ def add_pipe_shape_columns(wb):
     #     Block-start row = MATCH + 1.
     #   - circular: no block; return "" (circular uses DATA2 either way).
     ws["BL8"] = "DATA3 block start (per-shape)"
+    ws["BM8"] = "H_eff (in)"
+    ws["BN8"] = "W_eff (in)"
 
     for r in range(PIPE_DATA_ROW_START, PIPE_DATA_ROW_END + 1):
+        # BM: effective height (in). Circular passes O through;
+        # non-circular with blank O and populated P defaults to P.
+        ws[f"BM{r}"] = (
+            f'=IF(N{r}="circular",O{r},'
+            f'IF(AND(O{r}="",P{r}<>""),P{r},O{r}))'
+        )
+        # BN: effective width (in). Circular is blank;
+        # non-circular with blank P and populated O defaults to O.
+        ws[f"BN{r}"] = (
+            f'=IF(N{r}="circular","",'
+            f'IF(AND(P{r}="",O{r}<>""),O{r},P{r}))'
+        )
         # BK: equivalent diameter (in), shape-aware.
-        #   N=shape, O=height/size, P=width.
+        # Non-circular branches read effective dims (BM/BN) so a
+        # half-populated row still computes. Guard is AND on the
+        # effective dims so a defaulted pair is treated as populated.
         ws[f"BK{r}"] = (
             f'=IF(N{r}="rectangular",'
-            f'IF(OR(O{r}="",P{r}=""),"",2*O{r}*P{r}/(O{r}+P{r})),'
+            f'IF(AND(BM{r}="",BN{r}=""),"",2*BM{r}*BN{r}/(BM{r}+BN{r})),'
             f'IF(N{r}="elliptical",'
-            f'IF(OR(O{r}="",P{r}=""),"",SQRT(O{r}*P{r})),'
+            f'IF(AND(BM{r}="",BN{r}=""),"",SQRT(BM{r}*BN{r})),'
             f'IF(O{r}="","",O{r})))'
         )
         # BI: Area A (sf per barrel).
         ws[f"BI{r}"] = (
             f'=IF(N{r}="rectangular",'
-            f'IF(OR(O{r}="",P{r}=""),"",O{r}*P{r}/144),'
+            f'IF(AND(BM{r}="",BN{r}=""),"",BM{r}*BN{r}/144),'
             f'IF(N{r}="elliptical",'
-            f'IF(OR(O{r}="",P{r}=""),"",PI()*O{r}*P{r}/(4*144)),'
+            f'IF(AND(BM{r}="",BN{r}=""),"",PI()*BM{r}*BN{r}/(4*144)),'
             f'IF(O{r}="","",PI()*O{r}^2/(4*144))))'
         )
         # BJ: Hydraulic radius R = A/P, shape-aware.
@@ -997,12 +1013,12 @@ def add_pipe_shape_columns(wb):
         # shape instead of reusing the D_eq/4 circle identity.
         ws[f"BJ{r}"] = (
             f'=IF(N{r}="rectangular",'
-            f'IF(OR(O{r}="",P{r}=""),"",'
-            f'IFERROR(O{r}*P{r}/(24*(O{r}+P{r})),"")),'
+            f'IF(AND(BM{r}="",BN{r}=""),"",'
+            f'IFERROR(BM{r}*BN{r}/(24*(BM{r}+BN{r})),"")),'
             f'IF(N{r}="elliptical",'
-            f'IF(OR(O{r}="",P{r}=""),"",'
-            f'IFERROR(O{r}*P{r}/(24*(3*(O{r}+P{r})'
-            f'-SQRT((3*O{r}+P{r})*(O{r}+3*P{r})))),"")),'
+            f'IF(AND(BM{r}="",BN{r}=""),"",'
+            f'IFERROR(BM{r}*BN{r}/(24*(3*(BM{r}+BN{r})'
+            f'-SQRT((3*BM{r}+BN{r})*(BM{r}+3*BN{r})))),"")),'
             f'IFERROR(BK{r}/48,"")))'
         )
 
@@ -1095,9 +1111,9 @@ def add_pipe_shape_columns(wb):
         # the top of its block). Circular returns "".
         ws[f"BL{r}"] = (
             f'=IF(N{r}="elliptical",'
-            f'IFERROR(MATCH(O{r}&"x"&P{r},DATA3!$A$2:$A$1601,0)+1,""),'
+            f'IFERROR(MATCH(BM{r}&"x"&BN{r},DATA3!$A$2:$A$1601,0)+1,""),'
             f'IF(N{r}="rectangular",'
-            f'IFERROR(MATCH(ROUND(IF(P{r}=0,"",O{r}/P{r}),0),DATA3!$F$2:$F$401,0)+1,""),'
+            f'IFERROR(MATCH(ROUND(IF(BN{r}=0,"",BM{r}/BN{r}),0),DATA3!$F$2:$F$401,0)+1,""),'
             f'""))'
         )
 

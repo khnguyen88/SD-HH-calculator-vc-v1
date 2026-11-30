@@ -904,6 +904,76 @@ def test_invariants_builder_idempotent(golden_built_twice):
                     )
 
 
+def test_bm_header_and_formula_shape(golden_built):
+    """BM is the effective-height helper. Circular rows pass O through;
+    non-circular rows with blank O and populated P default to P.
+    """
+    sdc = golden_built["STORM DRAIN COMPS"]
+    assert sdc["BM8"].value == "H_eff (in)"
+    for r in range(10, 99):
+        f = sdc.cell(row=r, column=65).value  # BM is col 65
+        assert f is not None, f"BM{r} empty"
+        assert f'=IF(N{r}="circular",O{r}' in f, (
+            f"BM{r} missing circular passthrough ({f!r})"
+        )
+        assert f'IF(AND(O{r}="",P{r}<>""),P{r},O{r})' in f, (
+            f"BM{r} missing non-circular default branch ({f!r})"
+        )
+
+
+def test_bn_header_and_formula_shape(golden_built):
+    """BN is the effective-width helper. Circular rows return blank;
+    non-circular rows with blank P and populated O default to O.
+    """
+    sdc = golden_built["STORM DRAIN COMPS"]
+    assert sdc["BN8"].value == "W_eff (in)"
+    for r in range(10, 99):
+        f = sdc.cell(row=r, column=66).value  # BN is col 66
+        assert f is not None, f"BN{r} empty"
+        assert f'=IF(N{r}="circular",""' in f, (
+            f"BN{r} missing circular blank ({f!r})"
+        )
+        assert f'IF(AND(P{r}="",O{r}<>""),O{r},P{r})' in f, (
+            f"BN{r} missing non-circular default branch ({f!r})"
+        )
+
+
+def test_bi_bj_bk_consume_effective_dims(golden_built):
+    """BI, BJ, BK must read from BM/BN in non-circular branches so the
+    dim-defaulting flows through to area / hyd. radius / equiv. diameter.
+    """
+    sdc = golden_built["STORM DRAIN COMPS"]
+    for r in range(10, 99):
+        fbi = sdc.cell(row=r, column=61).value
+        fbj = sdc.cell(row=r, column=62).value
+        fbk = sdc.cell(row=r, column=63).value
+        for col, f in (("BI", fbi), ("BJ", fbj), ("BK", fbk)):
+            assert f is not None, f"{col}{r} empty"
+            assert f"BM{r}" in f, (
+                f"{col}{r} does not reference BM{r} ({f!r})"
+            )
+            assert f"BN{r}" in f, (
+                f"{col}{r} does not reference BN{r} ({f!r})"
+            )
+
+
+def test_outer_guard_is_and_not_or(golden_built):
+    """Non-circular BI/BJ/BK guards must be AND(BM="",BN="") so a
+    half-populated row (one dim blank, other populated) is not treated
+    as missing.
+    """
+    sdc = golden_built["STORM DRAIN COMPS"]
+    for r in range(10, 99):
+        for col_idx, col_name in ((61, "BI"), (62, "BJ"), (63, "BK")):
+            f = sdc.cell(row=r, column=col_idx).value
+            assert f"OR(O{r}" not in f, (
+                f"{col_name}{r} still carries OR(O=...,P=...) guard: {f!r}"
+            )
+            assert f'AND(BM{r}="",BN{r}="")' in f, (
+                f"{col_name}{r} missing AND guard on BM/BN: {f!r}"
+            )
+
+
 def test_k_column_is_non_array_add_pattern(golden_built):
     """K must not use the XLOOKUP-with-IF-mask-and-array-add pattern that
     returns #NAME? in Excel 365. See docs/superpowers/plans/
