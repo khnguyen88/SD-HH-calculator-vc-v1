@@ -43,13 +43,23 @@ HELPER_LABEL_TEXT = "Lv_min helper (Spec 2, for smaller-loss toggle)"
 def _find_free_column_for_helper(ws, start_col_letter="BE"):
     # Scan columns right of (inclusive) start_col_letter for one with no
     # value in any data row. Returns the column letter.
+    #
+    # Uses `ws._cells.get((r, col))` instead of `ws.cell(row=r, column=col)`
+    # because the latter materializes an empty Cell object on miss, and
+    # that silently expands `ws.max_column`. On a 16-col scan over
+    # SDC's 89 data rows that is up to 1,424 phantom cells — enough to
+    # push the saved sheet's <dimension> out to col BT before any real
+    # edit runs. Excel then fires "Repaired Records: Cell information"
+    # because the stated dimension overruns the populated range.
     start_col = openpyxl.utils.column_index_from_string(start_col_letter)
     for col in range(start_col, start_col + 16):  # 16-col safety horizon
         letter = get_column_letter(col)
-        occupied = any(
-            ws.cell(row=r, column=col).value not in (None, "")
-            for r in range(SDC_DATA_START, SDC_DATA_END + 1)
-        )
+        occupied = False
+        for r in range(SDC_DATA_START, SDC_DATA_END + 1):
+            cell = ws._cells.get((r, col))
+            if cell is not None and cell.value not in (None, ""):
+                occupied = True
+                break
         if not occupied:
             return letter
     raise RuntimeError(
@@ -225,9 +235,15 @@ def _clear_prior_junction_helper(ws):
     # Idempotency: clear any helper column left by a previous run of this
     # builder. Detect by matching the row-8 label string, which is unique
     # to our edit and won't collide with WIP content.
+    #
+    # Uses `ws._cells.get((8, col))` instead of `ws.cell(row=8, column=col)`
+    # so that scanning a run of empty columns doesn't materialize 16 ghost
+    # cells on row 8 (same openpyxl trap as `_find_free_column_for_helper`
+    # above — see its comment for the Excel-repair consequence).
     start = openpyxl.utils.column_index_from_string(HELPER_COL_PREFERRED)
     for col in range(start, start + 16):
-        if ws.cell(row=8, column=col).value == HELPER_LABEL_TEXT:
+        cell = ws._cells.get((8, col))
+        if cell is not None and cell.value == HELPER_LABEL_TEXT:
             for r in range(SDC_DATA_START, SDC_DATA_END + 1):
                 ws.cell(row=r, column=col).value = None
             ws.cell(row=8, column=col).value = None
@@ -811,8 +827,13 @@ def add_pipe_shape_columns(wb):
     # column). We also swap all N<row> ↔ O<row> cell refs across the
     # workbook so formulas keep pointing at the right physical data.
     # Step: save N data, write new content, swap formula refs.
+    # Iterate to PIPE_DATA_ROW_END (98), not 99, so we don't materialize
+    # a ghost cell at N99 that openpyxl would then treat as a "used"
+    # cell and push the sheet dimension out to row 99. Excel reports
+    # "Repaired Records: Cell information" when the sheet dimension
+    # outruns the actual populated range by a whole row.
     saved_n_data = {}
-    for r in range(1, 100):
+    for r in range(1, PIPE_DATA_ROW_END + 1):
         saved_n_data[r] = ws[f"N{r}"].value
     # N now holds Pipe Shape; O holds Size/Height (data from pre-shift N).
     ws["N8"] = "Pipe Shape"
@@ -820,7 +841,7 @@ def add_pipe_shape_columns(wb):
     ws["P8"] = "Width (in)"
     ws["Q8"] = "#"
     # Copy saved N data (rows 1-98 except header row 8) to O; write defaults to N.
-    for r in range(1, 100):
+    for r in range(1, PIPE_DATA_ROW_END + 1):
         if r == 8:
             continue  # headers already set
         if saved_n_data[r] is not None:
@@ -1079,68 +1100,6 @@ def enable_iterative_calculation(wb):
     wb.calculation.iterateDelta = 0.001
 
 
-def _scrub_picture_line_ends(dst):
-    """Remove `<a:headEnd/>` and `<a:tailEnd .../>` from drawing XML.
-
-    These elements belong on connector/line shapes; a `<pic>` (embedded
-    image) that carries them triggers "Repaired Records: Drawing" on every
-    Excel open. The WIP template inherited a picture on the EQUATIONS +
-    INSTRUCTIONS sheet with these stray attributes (openpyxl preserves the
-    XML as-is through load/save), so each rebuild carries the problem
-    forward. Stripping them is the exact fix Excel performs when it
-    "repairs" the drawing — doing it preemptively keeps every opened copy
-    quiet.
-
-    Post-save step: opens the xlsx zip, patches every `xl/drawings/*.xml`
-    part, rewrites the archive. The drawing's anchor and image are left
-    untouched.
-    """
-    import os
-    import re
-    import shutil
-    import tempfile
-    import zipfile
-
-    tail_re = re.compile(r"<a:tailEnd[^/]*/>")
-    head_re = re.compile(r"<a:headEnd[^/]*/>")
-
-    with zipfile.ZipFile(dst, "r") as src:
-        names = src.namelist()
-        draw_names = [n for n in names if n.startswith("xl/drawings/") and n.endswith(".xml")]
-        if not draw_names:
-            return
-        # Load everything into memory (the file is already tiny on the
-        # Excel scale), patch the drawings, write a fresh archive next to
-        # the original, then atomically swap.
-        payloads = {n: src.read(n) for n in names}
-
-    patched = False
-    for n in draw_names:
-        before = payloads[n].decode("utf-8")
-        after = tail_re.sub("", head_re.sub("", before))
-        if after != before:
-            payloads[n] = after.encode("utf-8")
-            patched = True
-
-    if not patched:
-        return
-
-    tmp_fd, tmp_path = tempfile.mkstemp(suffix=".xlsx",
-                                        dir=os.path.dirname(os.path.abspath(dst)))
-    os.close(tmp_fd)
-    try:
-        # ZIP_DEFLATED matches Excel's output; DEFAULT_VERSION keeps the
-        # archive compatible with whatever opened the original.
-        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as out:
-            for n in names:
-                out.writestr(n, payloads[n])
-        shutil.move(tmp_path, dst)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-        raise
-
-
 def repair_table_column_definitions(wb):
     """Pad every worksheet Table's tableColumns list so its length matches
     the width of the Table's ref.
@@ -1199,6 +1158,164 @@ def repair_table_column_definitions(wb):
             tbl.tableColumns = existing
 
 
+def _shift_sdc_sheet_metadata(dst, insert_at=15, shift_by=3):
+    """Shift STORM DRAIN COMPS sheet-level range metadata that openpyxl's
+    `insert_cols` leaves stale.
+
+    openpyxl's `ws.insert_cols(idx, n)` moves cell data but does not update
+    mergeCells, conditionalFormatting sqrefs, dataValidation sqrefs, or
+    column-width ranges. Excel sees those stale ranges on load and
+    "repairs" them, emitting "Repaired Records: Cell information from
+    /xl/worksheets/sheet3.xml" (plus a cascading "Repaired Records:
+    Drawing" because the repair pass touches the containing part). Each
+    rebuild carries the problem forward.
+
+    Post-save step: parse sheet3.xml, shift every range so columns at or
+    past `insert_at` move by `+shift_by`, and ranges that span the insert
+    point extend their right edge by `+shift_by`. The sheet is located by
+    name through the workbook/rels chain rather than by hardcoded path so
+    this remains robust to sheet reordering.
+    """
+    import os
+    import re
+    import shutil
+    import tempfile
+    import zipfile
+    from openpyxl.utils import column_index_from_string, get_column_letter
+
+    def shift_col(idx):
+        return idx + shift_by if idx >= insert_at else idx
+
+    def shift_a1(addr):
+        m = re.match(r"^(\$?)([A-Z]+)(\$?)(\d+)$", addr)
+        if not m:
+            return addr
+        a1, col, a2, row = m.groups()
+        return f"{a1}{get_column_letter(shift_col(column_index_from_string(col)))}{a2}{row}"
+
+    def shift_range_str(rng):
+        # "A1:B2" or "A1" — shift both endpoints, extending if straddling
+        parts = rng.split(":")
+        if len(parts) == 1:
+            return shift_a1(parts[0])
+        a, b = parts
+        ma = re.match(r"^(\$?)([A-Z]+)(\$?)(\d+)$", a)
+        mb = re.match(r"^(\$?)([A-Z]+)(\$?)(\d+)$", b)
+        if not (ma and mb):
+            return rng
+        ac = column_index_from_string(ma.group(2))
+        bc = column_index_from_string(mb.group(2))
+        # Straddling case: left is before insert_at, right is past — only
+        # the right endpoint shifts, so the range widens to cover the
+        # inserted columns.
+        if ac < insert_at <= bc:
+            new_bc = bc + shift_by
+            new_b = f"{mb.group(1)}{get_column_letter(new_bc)}{mb.group(3)}{mb.group(4)}"
+            return f"{a}:{new_b}"
+        return f"{shift_a1(a)}:{shift_a1(b)}"
+
+    def shift_sqref(sqref):
+        # sqref can be space-separated multi-range: "A1:B2 D3:E4"
+        return " ".join(shift_range_str(p) for p in sqref.split())
+
+    with zipfile.ZipFile(dst, "r") as src:
+        names = src.namelist()
+        wb_xml = src.read("xl/workbook.xml").decode("utf-8")
+        wb_rels = src.read("xl/_rels/workbook.xml.rels").decode("utf-8")
+        payloads = {n: src.read(n) for n in names}
+
+    # Resolve STORM DRAIN COMPS -> sheet file path via the workbook's rId.
+    sheet_rid = None
+    for m in re.finditer(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', wb_xml):
+        if m.group(1) == "STORM DRAIN COMPS":
+            sheet_rid = m.group(2)
+            break
+    if sheet_rid is None:
+        return
+    target_file = None
+    # The Relationship element's attributes can appear in any order
+    # (openpyxl writes Target before Id), so grab each attribute
+    # independently from each <Relationship .../> tag. The `[^>]*`
+    # (not `[^/]*`) is deliberate — the Type attribute contains a URL
+    # with `/` characters.
+    for m in re.finditer(r'<Relationship [^>]*/>', wb_rels):
+        tag = m.group(0)
+        id_m = re.search(r'Id="([^"]+)"', tag)
+        tgt_m = re.search(r'Target="([^"]+)"', tag)
+        if id_m and tgt_m and id_m.group(1) == sheet_rid:
+            target = tgt_m.group(1)
+            # Target like "worksheets/sheet3.xml"; normalize to the zip path.
+            target_file = "xl/" + target.lstrip("/").removeprefix("xl/")
+            break
+    if target_file is None or target_file not in payloads:
+        return
+
+    before = payloads[target_file].decode("utf-8")
+    after = before
+
+    # 1. mergeCells: <mergeCell ref="..."/>
+    after = re.sub(
+        r'<mergeCell ref="([^"]+)"',
+        lambda m: f'<mergeCell ref="{shift_range_str(m.group(1))}"',
+        after,
+    )
+    # 2. conditionalFormatting: <conditionalFormatting sqref="...">
+    after = re.sub(
+        r'<conditionalFormatting sqref="([^"]+)"',
+        lambda m: f'<conditionalFormatting sqref="{shift_sqref(m.group(1))}"',
+        after,
+    )
+    # 3. dataValidation: <dataValidation ... sqref="...">
+    after = re.sub(
+        r'(<dataValidation [^>]*?sqref=")([^"]+)(")',
+        lambda m: f'{m.group(1)}{shift_sqref(m.group(2))}{m.group(3)}',
+        after,
+    )
+    # 4. column widths: <col min="N" max="M"/> — shift min/max separately
+    # so ranges that straddle the insert point widen on the right. The
+    # sentinel `max="16384"` (XFD — the last column Excel has) represents
+    # "every column from min to the end of the sheet" and must stay at
+    # 16384 after the shift, not become 16387; Excel treats 16385+ as
+    # out-of-range and repairs the cols block.
+    EXCEL_MAX_COL = 16384
+    def shift_col_attrs(m):
+        full = m.group(0)
+        mi = int(re.search(r'min="(\d+)"', full).group(1))
+        ma = int(re.search(r'max="(\d+)"', full).group(1))
+        is_sentinel_max = ma == EXCEL_MAX_COL
+        # Straddle: min<insert_at<=max → only shift max (or hold sentinel)
+        if mi < insert_at <= ma:
+            if not is_sentinel_max:
+                new_max = ma + shift_by
+                full = re.sub(r'max="\d+"', f'max="{new_max}"', full)
+        elif mi >= insert_at:
+            new_min = mi + shift_by
+            full = re.sub(r'min="\d+"', f'min="{new_min}"', full)
+            if not is_sentinel_max:
+                new_max = ma + shift_by
+                full = re.sub(r'max="\d+"', f'max="{new_max}"', full)
+        return full
+    after = re.sub(r'<col [^/]*/>', shift_col_attrs, after)
+
+    if after == before:
+        return
+
+    payloads[target_file] = after.encode("utf-8")
+
+    tmp_fd, tmp_path = tempfile.mkstemp(suffix=".xlsx",
+                                        dir=os.path.dirname(os.path.abspath(dst)))
+    os.close(tmp_fd)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as out:
+            for n in names:
+                out.writestr(n, payloads[n])
+        shutil.move(tmp_path, dst)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
+
 def main(src, dst):
     wb = openpyxl.load_workbook(src, data_only=False)
     add_config_sheet(wb)
@@ -1208,14 +1325,24 @@ def main(src, dst):
     add_u7_small_area_tc_lookup(wb)
     annotate_equations_sheet(wb)
     wire_hgl_method(wb)
+    # Snapshot whether add_pipe_shape_columns will actually insert_cols on
+    # this run. Its own guard is N8 == "Pipe Shape" — same signal that
+    # tells us whether the sheet3 metadata shifter has work to do.
+    sdc_needs_shift = (
+        "STORM DRAIN COMPS" in wb.sheetnames
+        and wb["STORM DRAIN COMPS"]["N8"].value != "Pipe Shape"
+    )
     add_pipe_shape_columns(wb)
     add_data3_sheet(wb)        # <-- Spec 7b Slice A
     repair_table_column_definitions(wb)  # <-- must run after any insert_cols
     enable_iterative_calculation(wb)
     wb.save(dst)
-    # Post-save: drawing XML patches that openpyxl's load/save roundtrip
-    # does not normalize. See _scrub_picture_line_ends for the rationale.
-    _scrub_picture_line_ends(dst)
+    # Post-save: fix sheet3 metadata that openpyxl.insert_cols left stale.
+    # Only runs on the same build invocations that actually performed the
+    # insert, so the shifter stays idempotent across re-runs.
+    if sdc_needs_shift:
+        _shift_sdc_sheet_metadata(dst, insert_at=PATH_A_INSERT_AT,
+                                  shift_by=PATH_A_SHIFT_BY)
     print(f"wrote {dst}")
 
 
