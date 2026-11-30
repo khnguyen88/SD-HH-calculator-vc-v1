@@ -55,8 +55,10 @@ test("pipeGeometry parses size as WxH regardless of case", () => {
   assert.equal(a.hydraulicRadiusFt, b.hydraulicRadiusFt);
 });
 
-test("pipeGeometry returns null when rectangular size is malformed", () => {
-  assert.equal(engine.pipeGeometry({ shape: "rectangular", size: "36" }), null);
+test("pipeGeometry returns null when rectangular size is empty", () => {
+  // Dimension defaulting (2026-11-30): size "36" alone now defaults to
+  // the square 36x36 (see engine-dim-defaulting.test.mjs). Only a
+  // truly empty size returns null.
   assert.equal(engine.pipeGeometry({ shape: "rectangular", size: "" }), null);
 });
 
