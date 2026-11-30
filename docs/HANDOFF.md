@@ -33,13 +33,11 @@ template computes correct values in Excel.** A row-10 audit of
   recalc after regenerating golden): `AM10 = 72.13`, `AS10 = 4.496 ft/s`
   — both compute. Pre-fix values were `AM10 = ""` and `AS10 = 4.50`
   from a circular-only formula.
-- **Known residual Excel issue, pre-existing and out of scope:**
-  `K10` evaluates to `#NAME?` due to a dynamic-array `XLOOKUP` pattern
-  introduced in `b194d8c` (pre-session). This cascades through
-  `L10, M10, AY10, X10`. Not a regression from this session — same
-  `#NAME?` chain is observed on the pre-AM/AS commit (`87ca396`). Flag
-  for a future standalone fix of the K10 `XLOOKUP(..., $K$10:$K$98 +
-  $AA$10:$AA$98, ...)` self-referential array add.
+- **K10 `#NAME?` chain — resolved in `5776e04`.** K-column rewritten
+  from the broken `XLOOKUP + IF-mask + array-add return` to
+  `MAX(E, IFERROR(INDEX($K+$AA, MATCH(A, $B, 0)), E))` in
+  `build_golden.py`. End-to-end verified on `template_golden.xlsx`:
+  `K10 = 10`, and the `L10 / M10 / X10 / AY10` cascade is cleared.
 - **Spec 7b correction 4 was only partially honored:** the plan said BJ
   (R per barrel) must compute R = A/P from true shape geometry rather
   than reusing the circle identity `D_eq/4`. The initial Slice C commit
@@ -366,17 +364,13 @@ are open now — see the sub-list below.
 
 ### New open items — surfaced 2026-11-30 (second pass)
 
-- [ ] **Fix K10 `#NAME?` cascade (plan written, unstarted).** During the
-      Excel verification that unstuck AM/AS, `K10` was observed as
-      `#NAME?` and propagates to `L10, M10, AY10, X10`. Pre-existing
-      (same error on pre-AM/AS commit `87ca396`); introduced in
-      `b194d8c` when the K formula was rewritten to use
-      `XLOOKUP(A10, IF(ROW(...)=ROW(),"",$B$10:$B$98),
-      $K$10:$K$98+$AA$10:$AA$98, E10)`. Isolated diagnostic tests this
-      session showed XLOOKUP + `$K$10:$K$98` alone evaluates fine (falls
-      to the `E10` not-found branch), but `SUM($K$11:$K$98)` returns
-      `#NAME?` — so the failure is in the array-add return_array or a
-      Spec 7b side-effect of the X→AA column shift. Plan at
+- [x] **Fix K10 `#NAME?` cascade (done, `5776e04`).** K-column
+      rewritten from `XLOOKUP + IF-mask + array-add return` to
+      `MAX(E, IFERROR(INDEX($K+$AA, MATCH(A, $B, 0)), E))` in
+      `build_golden.py`. End-to-end verified via MCP Excel: `K10 = 10`
+      (E10 fallback, no upstream pipe drains into I-3); `L10 = 5.34`,
+      `M10 = 0.99`, `X10 = 1.26`, `AY10 = 0.99` all non-error. Full
+      cascade resolved. Plan at
       `docs/superpowers/plans/2026-11-30-k10-xlookup-fix.md`.
 - [x] **Pin Excel MCP server to `@latest`.** `~/.claude.json` was at
       `@sbroenne/mcp-server-excel@2.2.1`; latest is `2.6.13`. Updated
