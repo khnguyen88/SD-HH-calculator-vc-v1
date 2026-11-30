@@ -10,7 +10,7 @@ SCRIPT = HERE / "extract.py"
 # state of the WIP template (680 #REF! formulas on HGL(25YEAR), 25 orphan
 # defined names, etc.). The repaired live file no longer has those
 # defects, so the right input here is the pre-repair backup snapshot.
-WIP = HERE.parent / "template_wip_new_pre-repair.xlsx"
+WIP = HERE.parent / "template-archive" / "template_wip_new_pre-repair.xlsx"
 OUT = HERE / "pass_a.json"
 
 
@@ -60,6 +60,7 @@ def test_source_is_repo_relative_path():
     """
     data = run_extract()
     src = data["source"]
-    assert src == "docs/template_wip_new_pre-repair.xlsx", (
-        f"source is {src!r}; expected 'docs/template_wip_new_pre-repair.xlsx'"
+    assert src == "docs/template-archive/template_wip_new_pre-repair.xlsx", (
+        f"source is {src!r}; expected "
+        f"'docs/template-archive/template_wip_new_pre-repair.xlsx'"
     )

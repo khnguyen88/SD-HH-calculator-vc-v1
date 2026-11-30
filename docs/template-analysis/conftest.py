@@ -23,7 +23,7 @@ HERE = Path(__file__).parent
 REPAIR = HERE / "repair.py"
 BUILD_GOLDEN = HERE / "build_golden.py"
 WIP = HERE.parent / "template_wip_new.xlsx"
-BACKUP = HERE.parent / "template_wip_new_pre-repair.xlsx"
+BACKUP = HERE.parent / "template-archive" / "template_wip_new_pre-repair.xlsx"
 GOLDEN = HERE.parent / "template_golden.xlsx"
 
 # Expected SHA-256 of docs/template_wip_new.xlsx on disk at session start.

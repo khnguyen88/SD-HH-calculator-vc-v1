@@ -3,7 +3,7 @@ and carries the expected structure.
 
 Fixture setup (manual, one-time):
   1. Open drainage-calculator/storm-drain-design-calculator.html in a browser.
-  2. Click Import; choose docs/template_wip_new_pre-repair.xlsx (3-pipe sample).
+  2. Click Import; choose docs/template-archive/template_wip_new_pre-repair.xlsx (3-pipe sample).
   3. In DevTools:  state.exportShape = "robust"; exportExcel();
   4. Save the downloaded file as:
          docs/template-analysis/fixtures/robust_roundtrip.xlsx
