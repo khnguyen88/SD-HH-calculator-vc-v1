@@ -364,12 +364,47 @@ are open now — see the sub-list below.
       assets, which violate both the dark-engineering-aesthetic rule and the
       single-file/offline rule.
 
+### New open items — surfaced 2026-11-30 (second pass)
+
+- [ ] **Fix K10 `#NAME?` cascade (plan written, unstarted).** During the
+      Excel verification that unstuck AM/AS, `K10` was observed as
+      `#NAME?` and propagates to `L10, M10, AY10, X10`. Pre-existing
+      (same error on pre-AM/AS commit `87ca396`); introduced in
+      `b194d8c` when the K formula was rewritten to use
+      `XLOOKUP(A10, IF(ROW(...)=ROW(),"",$B$10:$B$98),
+      $K$10:$K$98+$AA$10:$AA$98, E10)`. Isolated diagnostic tests this
+      session showed XLOOKUP + `$K$10:$K$98` alone evaluates fine (falls
+      to the `E10` not-found branch), but `SUM($K$11:$K$98)` returns
+      `#NAME?` — so the failure is in the array-add return_array or a
+      Spec 7b side-effect of the X→AA column shift. Plan at
+      `docs/superpowers/plans/2026-11-30-k10-xlookup-fix.md`.
+- [x] **Pin Excel MCP server to `@latest`.** `~/.claude.json` was at
+      `@sbroenne/mcp-server-excel@2.2.1`; latest is `2.6.13`. Updated
+      config to `@latest` and pre-cached via `npx -y`. **Tool schemas
+      only appear in `ToolSearch` after the next Claude Code restart;**
+      until then, drive Excel through PowerShell COM directly (that is
+      what the MCP wraps).
+
 ---
 
 ## 3. What to build next, in order
 
 Chain A (Spec 8b) is **implementation-complete**; what's left is review,
-merge, and deploy — see §2 action items. Only Chain B remains open.
+merge, and deploy — see §2 action items. Chain B is now mid-stream:
+7b is merged/deployed, 7c is specified with an 8-task executable plan,
+K10 is a newly-surfaced template-correctness fix with its own plan.
+
+**Order of execution:**
+
+1. **K10 fix (small, template-correctness).** Plan at
+   `docs/superpowers/plans/2026-11-30-k10-xlookup-fix.md`. Fixes a
+   `#NAME?` cascade visible to any user who recomputes the golden.
+   Independent of 7c and from AM/AS; can land first.
+2. **Spec 7c (feature).** Plan at
+   `docs/superpowers/plans/2026-11-28-spec7c-partial-flow-display.md`
+   is fully executable (8 tasks, 1769 lines). 7b (prerequisite) is
+   complete. Can start whenever K10 is resolved or in parallel on its
+   own branch.
 
 ### Chain B: 7b → 7c
 
