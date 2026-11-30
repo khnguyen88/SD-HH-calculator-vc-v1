@@ -758,6 +758,40 @@ def _swap_n_and_o_refs_on_sdc(wb):
                         cell.value = new_v
 
 
+def _shift_array_formula_refs(ws, insert_at, shift_by):
+    """Rewrite every ArrayFormula.ref on `ws` so cols at or past
+    `insert_at` move by `+shift_by`. Pairs with `ws.insert_cols(...)`,
+    which moves cells into the dict but leaves ArrayFormula.ref stale.
+    """
+    from openpyxl.worksheet.formula import ArrayFormula
+    import openpyxl.utils as _u
+    ref_cell_re = re.compile(r"(\$?)([A-Z]+)(\$?)(\d+)")
+
+    def shift_a1(addr):
+        m = ref_cell_re.match(addr)
+        if not m:
+            return addr
+        a1, col, a2, row = m.groups()
+        idx = _u.column_index_from_string(col)
+        if idx < insert_at:
+            return addr
+        return f"{a1}{_u.get_column_letter(idx + shift_by)}{a2}{row}"
+
+    def shift_range(ref):
+        parts = ref.split(":")
+        if len(parts) == 1:
+            return shift_a1(parts[0])
+        return f"{shift_a1(parts[0])}:{shift_a1(parts[1])}"
+
+    for row in ws.iter_rows():
+        for cell in row:
+            v = cell.value
+            if isinstance(v, ArrayFormula):
+                new_ref = shift_range(v.ref)
+                if new_ref != v.ref:
+                    cell.value = ArrayFormula(new_ref, v.text)
+
+
 def _shift_all_formulas_path_a(wb):
     """Walk every formula on every sheet, shift col refs that target
     STORM DRAIN COMPS columns >= position 15 by +3. Handles plain string
@@ -804,6 +838,25 @@ def add_pipe_shape_columns(wb):
 
     # Insert 3 blank columns at position 15 (O) — shifts all content right.
     ws.insert_cols(PATH_A_INSERT_AT, PATH_A_SHIFT_BY)
+
+    # openpyxl's insert_cols moves cells but does NOT update the `ref`
+    # attribute on ArrayFormula values. A single-cell array formula at
+    # U10 (ref="U10") ends up living at X10 but still stamped with
+    # ref="U10"; on save openpyxl writes `<f t="array" ref="U10">` on a
+    # cell whose r="X10". Excel sees the mismatch, strips the array
+    # wrapper, and re-evaluates the formula outside of array context.
+    # For formulas using structured refs like
+    # `Table4[[#This Row],[Column12]]`, that regular-formula evaluation
+    # yields #VALUE! even when the operand cells hold valid numbers —
+    # which is what manifested as "Column X (Q/A f/s) shows #VALUE!" on
+    # STORM DRAIN COMPS.
+    #
+    # Fix: walk every ArrayFormula cell on this sheet and shift any col
+    # in its `ref` that is >= insert_at by +shift_by. Must run on the
+    # whole workbook (not just SDC) in case cross-sheet CSE formulas
+    # reference SDC cells — but the ref ONLY needs shifting on SDC,
+    # since insert_cols only moved cells on this sheet.
+    _shift_array_formula_refs(ws, PATH_A_INSERT_AT, PATH_A_SHIFT_BY)
 
     # Shift formula references across the entire workbook.
     _shift_all_formulas_path_a(wb)
