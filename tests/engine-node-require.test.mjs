@@ -22,7 +22,7 @@ test("engine loads under node without throwing", () => {
   assert.notEqual(engine, null);
 });
 
-test("engine exports the same 54 names the browser destructures", () => {
+test("engine exports the same 57 names the browser destructures", () => {
   const engine = require("../drainage-calculator/lib/calc-engine.js");
   const names = Object.keys(engine);
   // The dev HTML destructures every export in one block. If that count drifts
@@ -30,7 +30,9 @@ test("engine exports the same 54 names the browser destructures", () => {
   // then a TypeError on first render. Asserting the exact number makes a
   // silent drift loud. If you ADD an export on purpose, bump this number and
   // add the name to the destructure block in the dev file in the same commit.
-  assert.equal(names.length, 54, "expected 54 exports, got " + names.length);
+  // Bumped 54 -> 57 by Spec 7c Task 2 (partialFlowCircular + solvePartialFlow
+  // + PARTIAL_FLOW_YR_MAX).
+  assert.equal(names.length, 57, "expected 57 exports, got " + names.length);
 });
 
 test("a representative export is callable and returns real numbers", () => {

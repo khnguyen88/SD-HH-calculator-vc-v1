@@ -1293,3 +1293,70 @@ test("Open in Visualizer button exists in the built toolbar", () => {
   assert.ok(window.document.getElementById("openVisualizerBtn"), "openVisualizerBtn missing");
   assert.equal(window.document.getElementById("openVisualizerBtn").tagName, "BUTTON");
 });
+
+// --- Spec 7c: partial-flow solve -----------------------------------------
+// Exact circular closed form, bisection on AR^(2/3)/d^(8/3). Agrees with
+// the xlsx DATA2 VLOOKUP chain within DATA2's own 4-decimal rounding.
+// Additive: does not touch calcPipeRow, manningFullFlow, Vout, or HGL.
+
+test("partialFlowCircular is exact at half full", () => {
+  const r = sdc.partialFlowCircular(0.5, 1.0);
+  assert.ok(Math.abs(r.areaSf - Math.PI / 8) < 1e-12,
+    "A/d2 at y/d=0.5 must be pi/8 exactly, got " + r.areaSf);
+  assert.ok(Math.abs(r.R - (Math.PI / 8) / (Math.PI / 2)) < 1e-12);
+});
+
+test("partialFlowCircular reproduces the DATA2 table to its own resolution", () => {
+  // Three rows read from docs/template_golden.xlsx DATA2 (y/do, AR^2/3/do^8/3, A/do2).
+  // DATA2 row 1 holds the headers; data is rows 2-101. Tolerance 2e-3 is
+  // DATA2's own 4-decimal rounding, not slack — tighten only if DATA2 is
+  // regenerated at higher resolution.
+  const rows = [
+    [0.25, 0.0427, 0.1535],
+    [0.50, 0.1558, 0.3927],
+    [0.75, 0.2840, 0.6318],
+  ];
+  for (const [yr, param, a] of rows) {
+    const r = sdc.partialFlowCircular(yr, 1.0);
+    assert.ok(Math.abs(r.param - param) < 2e-3,
+      "param at y/d=" + yr + ": got " + r.param + " want " + param);
+    assert.ok(Math.abs(r.areaSf - a) < 2e-3,
+      "A/d2 at y/d=" + yr + ": got " + r.areaSf + " want " + a);
+  }
+});
+
+test("solvePartialFlow recovers the depth it was given", () => {
+  const d = 1.5, n = 0.013, S = 0.012;
+  const target = sdc.partialFlowCircular(0.42, d);
+  const Q = (1.486 / n) * target.areaSf * Math.pow(target.R, 2 / 3) * Math.sqrt(S);
+  const got = sdc.solvePartialFlow({ Q, n, S, diamFt: d });
+  assert.ok(Math.abs(got.yOverD - 0.42) < 1e-4,
+    "round-trip y/d: got " + got.yOverD);
+  assert.ok(Math.abs(got.V - Q / target.areaSf) < 1e-6);
+});
+
+test("solvePartialFlow reports surcharge rather than clamping silently", () => {
+  const r = sdc.solvePartialFlow({ Q: 500, n: 0.013, S: 0.012, diamFt: 1.0 });
+  assert.strictEqual(r.surcharged, true);
+  assert.strictEqual(r.yOverD, null, "a surcharged pipe has no open-channel depth");
+});
+
+test("solvePartialFlow returns null fields when an input is missing", () => {
+  for (const bad of [
+    { Q: NaN, n: 0.013, S: 0.012, diamFt: 1.5 },
+    { Q: 4, n: 0, S: 0.012, diamFt: 1.5 },
+    { Q: 4, n: 0.013, S: 0, diamFt: 1.5 },
+    { Q: 4, n: 0.013, S: 0.012, diamFt: 0 },
+  ]) {
+    const r = sdc.solvePartialFlow(bad);
+    assert.strictEqual(r.yOverD, null);
+    assert.strictEqual(r.solved, false);
+  }
+});
+
+test("zero flow gives zero depth, not a solver failure", () => {
+  const r = sdc.solvePartialFlow({ Q: 0, n: 0.013, S: 0.012, diamFt: 1.5 });
+  assert.strictEqual(r.solved, true);
+  assert.strictEqual(r.yOverD, 0);
+  assert.strictEqual(r.V, 0);
+});
