@@ -4180,9 +4180,56 @@ function buildFormulasReferenceSheet(){
   b6.push(csFormula(["Centroid above invert = 1.0 \u2212 4(1.0)sin\u00b3("+fmt(segEx.alpha,4)+") / (3(2\u00d7"+fmt(segEx.alpha,4)+" \u2212 sin(2\u00d7"+fmt(segEx.alpha,4)+")))"]));
   b6.push(csResult("Centroid above invert", fmt(segEx.centroidAboveInvert,4)+" ft  (matches the classical semicircle result, 4R/3\u03c0 above the diameter line)"));
   b6.push(csResult("hc = h \u2212 centroid", fmt(segEx.hc,4)+" ft"));
-  body.push(csSection("6. Circular Segment Geometry \u2014 partial flow (Outlet Structure tab)", el("div",{}, b6)));
+  // ---------------- 6. Partial Flow Depth in Pipes (HGL check) ----------------
+  // Inserted BEFORE the outlet-structure segment section so the two
+  // partial-flow sections are adjacent \u2014 a reader who finds one must find
+  // the other, otherwise they assume the outlet solve governs pipes.
+  const bPF = [];
+  bPF.push(csSub("Full-flow Manning gives the capacity of a pipe running full. When a reach runs "
+    + "part full the depth is unknown, so the equation is rearranged into a dimensionless "
+    + "parameter that depends only on the depth ratio y/d\u2080. That makes the depth solvable "
+    + "without iterating on Manning's equation itself."));
+  bPF.push(csFormula([
+    "Q_full = (1.486 / n) \u00b7 A \u00b7 R^(2/3) \u00b7 S^(1/2)",
+    "A\u00b7R^(2/3) / d\u2080^(8/3)  =  Q\u00b7n / (1.486 \u00b7 S^(1/2) \u00b7 d\u2080^(8/3))",
+  ]));
+  bPF.push(csSub("The left side is a pure function of y/d\u2080, so the right side \u2014 computable "
+    + "from known Q, n, S and d\u2080 \u2014 determines the depth. For a circle the relation is exact:"));
+  bPF.push(csFormula([
+    "\u03b8 = 2\u00b7acos(1 \u2212 2y/d\u2080)   (wetted central angle)",
+    "A = d\u2080\u00b2(\u03b8 \u2212 sin \u03b8)/8,   P = d\u2080\u03b8/2,   R = A/P",
+  ]));
+  bPF.push(csSub("Process: (1) compute the parameter from Q, n, S, d\u2080; (2) invert the relation "
+    + "for y/d\u2080; (3) recover y and A; (4) V = Q/A; (5) h\u1d65 = V\u00b2/2g."));
+  const pfEx = solvePartialFlow({ Q: 4.82, n: 0.013, S: 0.012, diamFt: 1.5 });
+  bPF.push(el("div",{class:"cs-block-title", style:"margin-top:10px;"},
+    "Worked example \u2014 Q = 4.82 cfs, n = 0.013, S = 0.0120 ft/ft, d\u2080 = 18 in"));
+  bPF.push(csFormula(["A\u00b7R^(2/3)/d\u2080^(8/3) = (4.82 \u00d7 0.013) / (1.486 \u00d7 "
+    + Math.sqrt(0.012).toFixed(4) + " \u00d7 " + Math.pow(1.5, 8/3).toFixed(3) + ")"]));
+  bPF.push(csResult("parameter", fmt(pfEx.param,4)));
+  bPF.push(csResult("y/d\u2080", fmt(pfEx.yOverD,4)));
+  bPF.push(csResult("y", fmt(pfEx.yFt,3)+" ft"));
+  bPF.push(csResult("A at depth", fmt(pfEx.areaSf,3)+" sf"));
+  bPF.push(csResult("V at depth", fmt(pfEx.V,2)+" fps"));
+  bPF.push(csResult("h\u1d65 at depth", fmt(pfEx.vh,3)+" ft"));
+  bPF.push(csSub("Above y/d\u2080 \u2248 " + PARTIAL_FLOW_YR_MAX + " the quantity A\u00b7R^(2/3) "
+    + "decreases with depth, so the relation is no longer invertible. A reach needing more "
+    + "conveyance than that is reported as surcharged rather than assigned a depth \u2014 pressure "
+    + "flow governs there."));
+  bPF.push(csSub("Non-circular shapes are solved through an equivalent diameter unless a per-shape "
+    + "lookup is selected on Config. Every per-reach block names the method that produced its "
+    + "numbers, because an unlabelled depth on a non-circular pipe is not reproducible."));
+  bPF.push(csSub("IMPORTANT: the HGL/EGL walk does NOT use the partial-depth velocity. It uses "
+    + "Vout = Total Flow / full pipe area, which assumes the pipe runs at or near full depth at "
+    + "the structure. The partial-flow block is a check on that assumption, not an input to it."));
+  bPF.push(csSub("In the xlsx template the same solve is done by VLOOKUP into the DATA2 table "
+    + "(col A = A\u00b7R^(2/3)/d\u2080^(8/3), col B = y/d\u2080, col C = A/d\u2080\u00b2), reported "
+    + "in the partial-flow column block on STORM DRAIN COMPS."));
+  body.push(csSection("6. Partial Flow Depth in Pipes (HGL check)", el("div",{}, bPF)));
 
-  // ---------------- 7. Orifice/Pipe full & submerged flow ----------------
+  body.push(csSection("7. Circular Segment Geometry \u2014 partial flow (Outlet Structure tab)", el("div",{}, b6)));
+
+  // ---------------- 8. Orifice/Pipe full & submerged flow ----------------
   const orificeEx = state.outletDevices.find(d=>d.type==="orifice" || d.type==="pipe");
   const b7 = [];
   b7.push(csSub("Once the water surface reaches the top of the opening, the full circular area governs. If tailwater also submerges the opening, the driving head becomes the difference between headwater and tailwater rather than head to the pipe's center."));
@@ -4205,7 +4252,7 @@ function buildFormulasReferenceSheet(){
       b7.push(csResult("Q (submerged)", fmt(rSub.Q,3)+" cfs"));
     }
   }
-  body.push(csSection("7. Orifice/Pipe \u2014 Full & Submerged Flow (Outlet Structure tab)", el("div",{}, b7)));
+  body.push(csSection("8. Orifice/Pipe \u2014 Full & Submerged Flow (Outlet Structure tab)", el("div",{}, b7)));
 
   // ---------------- 8/9. Weir free & submerged flow ----------------
   const weirEx = state.outletDevices.find(d=>d.type==="weir");
@@ -4221,7 +4268,7 @@ function buildFormulasReferenceSheet(){
     b8.push(csFormula(["Q = "+fmt(parseFloat(weirEx.coef),2)+" \u00d7 "+fmt(parseFloat(weirEx.length),1)+" \u00d7 "+fmt(H1demo,2)+"\u00b9\u00b7\u2075"]));
     b8.push(csResult("Q (free)", fmt(wFreeEx.Q,3)+" cfs"));
   }
-  body.push(csSection("8. Weir \u2014 Free Flow (Outlet Structure tab)", el("div",{}, b8)));
+  body.push(csSection("9. Weir \u2014 Free Flow (Outlet Structure tab)", el("div",{}, b8)));
 
   const b9 = [];
   b9.push(csSub("When tailwater rises above the crest too, free-flow discharge is reduced by the Villemonte submergence factor."));
@@ -4237,7 +4284,7 @@ function buildFormulasReferenceSheet(){
     b9.push(csFormula(["Qsub = "+fmt(wFreeEx?wFreeEx.Q:0,3)+" \u00d7 "+fmt(wSubEx.factor,4)]));
     b9.push(csResult("Q (submerged)", fmt(wSubEx.Q,3)+" cfs \u2014 "+fmt((1-wSubEx.Q/(wFreeEx?wFreeEx.Q:1))*100,1)+"% reduction vs free flow"));
   }
-  body.push(csSection("9. Weir \u2014 Submerged Flow, Villemonte Correction (Outlet Structure tab)", el("div",{}, b9)));
+  body.push(csSection("10. Weir \u2014 Submerged Flow, Villemonte Correction (Outlet Structure tab)", el("div",{}, b9)));
 
   return sheetWrapper("formulas", "Formulas & Worked Examples", "Every governing equation used in this tool, with a live example computed from the current project", body);
 }

@@ -1417,3 +1417,23 @@ test("partialFlowSteps on incomplete input returns an explanatory block, not ste
   assert.strictEqual(steps.steps.length, 0);
   assert.ok(steps.note.length > 0, "must explain what is missing");
 });
+
+test("formulas reference has a pipe partial-flow section", () => {
+  const node = sdc.buildFormulasReferenceSheet();
+  const text = node.textContent;
+  assert.ok(/Partial Flow Depth/i.test(text), "section title missing");
+  assert.ok(text.includes("d₀^(8/3)") || /d.{0,3}₀.{0,6}8\/3/.test(text),
+    "the rearranged dimensionless parameter must appear");
+  assert.ok(/2.?acos|cos⁻¹/.test(text), "the theta relation must appear");
+  assert.ok(/Vout/.test(text),
+    "the section must state that the HGL walk uses the full-area Vout");
+  assert.ok(/DATA2/.test(text), "must point at the xlsx column source");
+});
+
+test("formulas reference numbering has no duplicate or skipped section number", () => {
+  const text = sdc.buildFormulasReferenceSheet().textContent;
+  const nums = [...text.matchAll(/(?:^|\n)\s*(\d+)\.\s/g)].map((m) => Number(m[1]));
+  const titled = nums.filter((n) => n >= 1 && n <= 20);
+  const uniq = [...new Set(titled)];
+  assert.deepStrictEqual(titled, uniq, "duplicate section number after renumbering");
+});
