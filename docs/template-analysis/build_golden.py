@@ -1049,6 +1049,28 @@ def add_pipe_shape_columns(wb):
         ws[f"AW{r}"] = f'=IF(V{r}="","",V{r})'
         ws[f"AX{r}"] = f'=IF(AC{r}="","",AC{r})'
 
+        # AM: "PIPE HIGH INVERT ELEVATION" — was `=Column43` which
+        # resolves to sheet col N = Pipe Shape ("circular") post-shift,
+        # and pre-shift resolved to N = Size (12 in row 10) — neither is
+        # an elevation. For gravity-flow storm drains the upstream
+        # invert (where water enters) is the higher of the two inverts,
+        # so AM = S (U/S invert elevation). Change this if the design
+        # intent was actually max(S, T) or an upstream pipe's invert.
+        ws[f"AM{r}"] = f'=IF(S{r}="","",S{r})'
+
+        # AS: "V1/3, V2/3" — full-flow velocity used in AT for
+        # junction-loss V² term. WIP formula was
+        # `=W/(π*(AR/24)²)` which hardcodes circular area off a
+        # sibling-pipe diameter lookup (AR = MAX(IF(A=B10, O))). The
+        # physically-meaningful quantity is full-flow velocity on this
+        # pipe: Qfull per barrel / area per barrel = (W/Q) / BI.
+        # Automatically shape-aware because BI is. Change this if the
+        # design intent was actually upstream or downstream pipe
+        # velocity rather than current pipe's.
+        ws[f"AS{r}"] = (
+            f'=IF(OR(W{r}="",Q{r}="",BI{r}="",BI{r}=0),"",W{r}/Q{r}/BI{r})'
+        )
+
         # ----- Spec 7b Slice B Task 4: partial-flow branch -----
         # BL: DATA3 block-start row. MATCH returns 1-based relative position
         # inside the search range (A2:A1601 or F2:F401). Block starts at
