@@ -681,9 +681,19 @@ PIPE_DATA_ROW_END = 98
 PATH_A_INSERT_AT = 15
 PATH_A_SHIFT_BY = 3
 
+# Match a single cell OR a two-endpoint range so the sheet qualifier at
+# the start of the range governs BOTH endpoints. The prior pattern
+# matched cell-by-cell, which meant that in `C_FACTOR!$B$6:$V$88` the
+# second endpoint `$V$88` was treated as a sheetless local ref — and if
+# the local sheet was SDC it would wrongly shift past insert_at. That
+# silently corrupted the D / E / G / L / AH VLOOKUPs into C_FACTOR and
+# DATA (C_FACTOR has no cols past V; INDEX/VLOOKUP into those extended
+# ranges returned 0 or blank).
 _PATH_A_CELL_REF_RE = re.compile(
     r"(?:(?P<sheet>'[^']+'|[A-Za-z_][A-Za-z0-9_]*)!)?"
-    r"(?P<abs_col>\$?)(?P<col>[A-Z]{1,3})(?P<abs_row>\$?)(?P<row>\d+)"
+    r"(?P<abs_col1>\$?)(?P<col1>[A-Z]{1,3})(?P<abs_row1>\$?)(?P<row1>\d+)"
+    r"(?:(?P<colon>:)"
+    r"(?P<abs_col2>\$?)(?P<col2>[A-Z]{1,3})(?P<abs_row2>\$?)(?P<row2>\d+))?"
 )
 
 
@@ -691,27 +701,42 @@ def _shift_refs_to_sdc(formula, local_sheet, target_sheet="STORM DRAIN COMPS",
                       insert_at=PATH_A_INSERT_AT, amount=PATH_A_SHIFT_BY):
     """Shift col-letter refs that point to STORM DRAIN COMPS right by `amount`
     when they're at column index >= insert_at. Handles local refs on SDC and
-    explicit 'STORM DRAIN COMPS'!<col><row> refs from any sheet."""
+    explicit 'STORM DRAIN COMPS'!<col><row> refs from any sheet. Treats a
+    range `Sheet!A1:B2` as a single unit — the sheet qualifier at the
+    start applies to BOTH endpoints, so a cross-sheet range isn't half
+    rewritten as a local ref."""
     import openpyxl.utils as _u
     target_norm = target_sheet.lower()
 
+    def shift_one(col, col_idx, is_target):
+        if is_target and col_idx >= insert_at:
+            return _u.get_column_letter(col_idx + amount)
+        return col
+
     def replace(m):
         sheet = m.group("sheet")
-        col = m.group("col")
-        col_idx = _u.column_index_from_string(col)
         if sheet is not None:
-            sheet_clean = sheet.strip("'")
-            is_target = sheet_clean.lower() == target_norm
+            is_target = sheet.strip("'").lower() == target_norm
         else:
             is_target = (local_sheet.lower() == target_norm)
-        if is_target and col_idx >= insert_at:
-            new_col = _u.get_column_letter(col_idx + amount)
-            return (
-                (m.group("sheet") + "!" if sheet else "")
-                + m.group("abs_col") + new_col
-                + m.group("abs_row") + m.group("row")
-            )
-        return m.group(0)
+
+        col1 = m.group("col1")
+        col1_idx = _u.column_index_from_string(col1)
+        new_col1 = shift_one(col1, col1_idx, is_target)
+
+        prefix = (sheet + "!" if sheet else "")
+        out = (prefix + m.group("abs_col1") + new_col1
+               + m.group("abs_row1") + m.group("row1"))
+
+        if m.group("colon"):
+            col2 = m.group("col2")
+            col2_idx = _u.column_index_from_string(col2)
+            new_col2 = shift_one(col2, col2_idx, is_target)
+            out += (":" + m.group("abs_col2") + new_col2
+                    + m.group("abs_row2") + m.group("row2"))
+
+        return out
+
     return _PATH_A_CELL_REF_RE.sub(replace, formula)
 
 
