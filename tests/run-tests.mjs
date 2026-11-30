@@ -1360,3 +1360,60 @@ test("zero flow gives zero depth, not a solver failure", () => {
   assert.strictEqual(r.yOverD, 0);
   assert.strictEqual(r.V, 0);
 });
+
+test("partialFlowSteps returns labelled steps with substituted expressions", () => {
+  const steps = sdc.partialFlowSteps({
+    label: "I-3 → MH-4", Q: 4.82, n: 0.013, S: 0.012,
+    diamFt: 1.5, shape: "circular", areaFullSf: Math.PI / 4 * 2.25,
+  });
+  assert.ok(steps.method.length > 0, "every block must name its method");
+  assert.ok(/closed form/i.test(steps.method));
+  assert.ok(steps.steps.length >= 4);
+  for (const s of steps.steps) {
+    for (const k of ["label", "expr", "substituted", "result", "units"]) {
+      assert.ok(k in s, "step " + s.label + " missing " + k);
+    }
+    assert.strictEqual(typeof s.substituted, "string");
+    assert.ok(!/[<>]/.test(s.substituted), "steps must be data, never HTML");
+  }
+});
+
+test("partialFlowSteps labels an elliptical pipe as equivalent-D", () => {
+  const steps = sdc.partialFlowSteps({
+    label: "A→B", Q: 4.0, n: 0.013, S: 0.01,
+    diamFt: 1.5, shape: "elliptical", areaFullSf: 2.0,
+  });
+  assert.ok(/equivalent-D/i.test(steps.method),
+    "a non-circular depth is an approximation and must say so: " + steps.method);
+});
+
+test("partialFlowSteps reports the full-area velocity the HGL consumed", () => {
+  const Afull = Math.PI / 4 * 2.25;
+  const steps = sdc.partialFlowSteps({
+    label: "A→B", Q: 4.82, n: 0.013, S: 0.012,
+    diamFt: 1.5, shape: "circular", areaFullSf: Afull,
+  });
+  assert.ok(Math.abs(steps.vFullArea - 4.82 / Afull) < 1e-9);
+  assert.ok(/full/i.test(steps.hglNote) && /Vout/.test(steps.hglNote),
+    "the block must say which velocity the HGL walk used: " + steps.hglNote);
+});
+
+test("partialFlowSteps on a surcharged pipe says so instead of printing a depth", () => {
+  const steps = sdc.partialFlowSteps({
+    label: "A→B", Q: 500, n: 0.013, S: 0.012,
+    diamFt: 1.0, shape: "circular", areaFullSf: Math.PI / 4,
+  });
+  assert.strictEqual(steps.surcharged, true);
+  assert.ok(steps.steps.every((s) => !/y =/.test(s.label)),
+    "no depth step on a surcharged pipe");
+});
+
+test("partialFlowSteps on incomplete input returns an explanatory block, not steps", () => {
+  const steps = sdc.partialFlowSteps({
+    label: "A→B", Q: 4.82, n: 0.013, S: NaN,
+    diamFt: 1.5, shape: "circular", areaFullSf: 1.0,
+  });
+  assert.strictEqual(steps.solved, false);
+  assert.strictEqual(steps.steps.length, 0);
+  assert.ok(steps.note.length > 0, "must explain what is missing");
+});

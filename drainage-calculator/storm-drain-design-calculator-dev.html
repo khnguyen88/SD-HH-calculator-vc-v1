@@ -746,8 +746,9 @@ const {
   // geometry + Manning
   circularAreaSf, ellipticalLookup, pipeGeometry, manningFullFlow,
   pipeEffectiveN, frictionSlope, interpKb, kAhFromAngle, resolveStructureCategory,
-  // Spec 7c: partial-flow solve (circular closed form, additive)
+  // Spec 7c: partial-flow solve + step formatter (circular closed form, additive)
   partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX,
+  partialFlowMethodLabel, partialFlowSteps,
   // state lookups
   findStructure, findDrainage, findPipe,
   getOutgoingPipes, getIncomingPipes, getOutgoingPipe, capturedQFor,
@@ -6093,7 +6094,7 @@ function init(){
 document.addEventListener("DOMContentLoaded", init);
 
 // Exposed for debugging / automated testing only - not used by the UI.
-window.__sdc = { state, computeTotalFlow, computeStructureCalc, calcPipeRow, pipeEffectiveSlope, pipeIdealMinSlope, pipeCrownMatchCheck, frictionSlope, calcDrainageRow, findStructure, findDrainage, findPipe, partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX,
+window.__sdc = { state, computeTotalFlow, computeStructureCalc, calcPipeRow, pipeEffectiveSlope, pipeIdealMinSlope, pipeCrownMatchCheck, frictionSlope, calcDrainageRow, findStructure, findDrainage, findPipe, partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX, partialFlowMethodLabel, partialFlowSteps,
   circularSegment, orificeOrPipeQ, weirQ, deviceQ, resolveTailwater, generateStageList, computeRatingCurve, computeSplitterSplit, pipeDesignQ,
   findOutletStructure, devicesForOutlet,
   tr55SheetFlowTt, tr55ShallowVelocity, tr55TravelTime, tr55ChannelVelocity, computeTr55, TR55_SHALLOW_CP,

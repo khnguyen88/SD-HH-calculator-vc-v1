@@ -1767,6 +1767,100 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     };
   }
 
+  // Spec 7c: label the partial-flow method used so a reviewer can tell
+  // circular (exact) from non-circular (equivalent-D approximation).
+  // After Spec 7b, a Config toggle selects the method; before it,
+  // equivalent-D is the only non-circular path.
+  function partialFlowMethodLabel(shape, configMethod){
+    if(shape === "circular") return "circular closed form (exact)";
+    if(configMethod === "per-shape-lookup") return "per-shape lookup (HDS-5)";
+    return "equivalent-D (circular closed form)";
+  }
+
+  // Spec 7c: structured step formatter. Returns data (not HTML) so each
+  // surface (HTML print sheet, visualizer panel, xlsx cell) renders it
+  // in its own idiom. hglNote is unconditional so a reviewer can never
+  // conclude the HGL was computed at partial depth — the full-area Vout
+  // is what the HGL walk actually consumed.
+  function partialFlowSteps(args){
+    const f = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
+    const Q = Number(args.Q), n = Number(args.n), S = Number(args.S);
+    const d0 = Number(args.diamFt), Afull = Number(args.areaFullSf);
+    const method = partialFlowMethodLabel(args.shape, args.configMethod);
+    const vFullArea = Number.isFinite(Q) && Afull > 0 ? Q / Afull : null;
+    const hglNote = "The HGL/EGL walk consumes Vout = Q / full pipe area = "
+      + f(vFullArea, 2) + " fps, not the partial-depth velocity below.";
+
+    const sol = solvePartialFlow({ Q, n, S, diamFt: d0 });
+    const base = { label: args.label, method, vFullArea, hglNote,
+                   solved: sol.solved, surcharged: sol.surcharged, steps: [], note: "" };
+
+    if(!sol.solved){
+      const missing = [];
+      if(!Number.isFinite(Q)) missing.push("Q");
+      if(!(n > 0)) missing.push("n");
+      if(!(S > 0)) missing.push("slope");
+      if(!(d0 > 0)) missing.push("diameter");
+      base.note = "Partial-flow depth not determined — missing or non-positive: "
+        + missing.join(", ") + ".";
+      return base;
+    }
+
+    base.steps.push({
+      label: "Given",
+      expr: "Q, n, S, d₀",
+      substituted: "Q = " + f(Q, 2) + " cfs, n = " + f(n, 3)
+        + ", S = " + f(S, 4) + " ft/ft, d₀ = " + f(d0, 3) + " ft",
+      result: "", units: "",
+    });
+    base.steps.push({
+      label: "Dimensionless parameter",
+      expr: "A·R^(2/3) / d₀^(8/3) = Q·n / (1.486·√S·d₀^(8/3))",
+      substituted: "(" + f(Q, 2) + " × " + f(n, 3) + ") / (1.486 × "
+        + f(Math.sqrt(S), 4) + " × " + f(Math.pow(d0, 8 / 3), 3) + ")",
+      result: f(sol.param, 4), units: "",
+    });
+
+    if(sol.surcharged){
+      base.note = "Parameter exceeds the open-channel maximum at y/d₀ ≈ "
+        + PARTIAL_FLOW_YR_MAX + " — the reach is surcharged and has no "
+        + "open-channel depth. Pressure flow governs.";
+      return base;
+    }
+
+    base.steps.push({
+      label: "Solve for y/d₀",
+      expr: "invert A·R^(2/3)/d₀^(8/3) with θ = 2·acos(1 − 2y/d₀)",
+      substituted: "bisection, " + sol.iterations + " iterations",
+      result: f(sol.yOverD, 4), units: "",
+    });
+    base.steps.push({
+      label: "Depth",
+      expr: "y = (y/d₀) × d₀",
+      substituted: f(sol.yOverD, 4) + " × " + f(d0, 3),
+      result: f(sol.yFt, 3), units: "ft",
+    });
+    base.steps.push({
+      label: "Flow area at depth",
+      expr: "A = d₀²(θ − sin θ)/8",
+      substituted: "exact circular segment at y/d₀ = " + f(sol.yOverD, 4),
+      result: f(sol.areaSf, 3), units: "sf",
+    });
+    base.steps.push({
+      label: "Velocity at depth",
+      expr: "V = Q / A",
+      substituted: f(Q, 2) + " / " + f(sol.areaSf, 3),
+      result: f(sol.V, 2), units: "fps",
+    });
+    base.steps.push({
+      label: "Velocity head at depth",
+      expr: "hᵥ = V² / 2g",
+      substituted: f(sol.V, 2) + "² / " + (2 * G).toFixed(1),
+      result: f(sol.vh, 3), units: "ft",
+    });
+    return base;
+  }
+
   function frictionSlope(Q, n, areaSf, R){
     if(areaSf<=0 || R<=0) return 0;
     const denom = 1.486*areaSf*Math.pow(R,2/3);
@@ -2280,8 +2374,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     // geometry + Manning
     circularAreaSf, ellipticalLookup, pipeGeometry, manningFullFlow,
     pipeEffectiveN, frictionSlope, interpKb, kAhFromAngle, resolveStructureCategory,
-    // Spec 7c: partial-flow solve (circular closed form, additive)
+    // Spec 7c: partial-flow solve + step formatter (circular closed form, additive)
     partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX,
+    partialFlowMethodLabel, partialFlowSteps,
     // state lookups
     findStructure, findDrainage, findPipe,
     getOutgoingPipes, getIncomingPipes, getOutgoingPipe, capturedQFor,
@@ -2346,8 +2441,9 @@ const {
   // geometry + Manning
   circularAreaSf, ellipticalLookup, pipeGeometry, manningFullFlow,
   pipeEffectiveN, frictionSlope, interpKb, kAhFromAngle, resolveStructureCategory,
-  // Spec 7c: partial-flow solve (circular closed form, additive)
+  // Spec 7c: partial-flow solve + step formatter (circular closed form, additive)
   partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX,
+  partialFlowMethodLabel, partialFlowSteps,
   // state lookups
   findStructure, findDrainage, findPipe,
   getOutgoingPipes, getIncomingPipes, getOutgoingPipe, capturedQFor,
@@ -7693,7 +7789,7 @@ function init(){
 document.addEventListener("DOMContentLoaded", init);
 
 // Exposed for debugging / automated testing only - not used by the UI.
-window.__sdc = { state, computeTotalFlow, computeStructureCalc, calcPipeRow, pipeEffectiveSlope, pipeIdealMinSlope, pipeCrownMatchCheck, frictionSlope, calcDrainageRow, findStructure, findDrainage, findPipe, partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX,
+window.__sdc = { state, computeTotalFlow, computeStructureCalc, calcPipeRow, pipeEffectiveSlope, pipeIdealMinSlope, pipeCrownMatchCheck, frictionSlope, calcDrainageRow, findStructure, findDrainage, findPipe, partialFlowCircular, solvePartialFlow, PARTIAL_FLOW_YR_MAX, partialFlowMethodLabel, partialFlowSteps,
   circularSegment, orificeOrPipeQ, weirQ, deviceQ, resolveTailwater, generateStageList, computeRatingCurve, computeSplitterSplit, pipeDesignQ,
   findOutletStructure, devicesForOutlet,
   tr55SheetFlowTt, tr55ShallowVelocity, tr55TravelTime, tr55ChannelVelocity, computeTr55, TR55_SHALLOW_CP,
