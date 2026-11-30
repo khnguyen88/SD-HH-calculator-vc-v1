@@ -1,15 +1,18 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-30, after a follow-up session that patched several
-regressions and pre-existing template bugs surfaced by Spec 7b Path A
-column insertion. `main` is 4 commits ahead of `origin/main`:
+Last updated: 2026-11-30 (second pass), after a follow-up session that
+patched several regressions and pre-existing template bugs surfaced by
+Spec 7b Path A column insertion. `main` is 5 commits ahead of
+`origin/main`:
 `d33d946` (sheet3 metadata shifter + materialization fixes),
 `2cf7e82` (ArrayFormula.ref shift after insert_cols),
 `c69806d` (cross-sheet range endpoints no longer wrongly shifted),
-and a follow-up fixing X/AW/AX/BJ formula semantics. Three apps still
-served from gh-pages — the template fixes don't require redeploy.
+`87ca396` (X/AW/AX/BJ formula semantics),
+and `24bd53b` (AM/AS per-row rewrite — the previously-"unresolved" pair).
+Three apps still served from gh-pages — the template fixes don't require
+redeploy.
 
-### What was declared complete prior but wasn't
+### What was declared complete prior but wasn't — now fully resolved
 
 The prior session declared Spec 7b "complete" based on code structure,
 automated tests, and characterization baseline preservation. **That
@@ -22,10 +25,21 @@ template computes correct values in Excel.** A row-10 audit of
   Table4 refs (`Column12`, `Column43`, `Column16`, `Column22`) that
   resolve to wrong semantic positions. These were latent in the WIP
   because WIP cells were never computed; once Spec 7b caused Excel to
-  cache row-10 values, the errors became visible. X and AW and AX are
-  fixed in this session's follow-up commit. **AM and AS (upstream-pipe
-  velocity for junction loss) are still unresolved** — their intended
-  semantic target is unclear and needs human review.
+  cache row-10 values, the errors became visible. X, AW, AX fixed in
+  `87ca396`; **AM and AS fixed in `24bd53b`**. AM now returns `S10`
+  (U/S invert — the higher invert for gravity-flow). AS now returns
+  `W/Q/BI` (full-flow velocity per barrel, shape-aware via BI).
+  End-to-end Excel verification this session (desktop COM, row-10
+  recalc after regenerating golden): `AM10 = 72.13`, `AS10 = 4.496 ft/s`
+  — both compute. Pre-fix values were `AM10 = ""` and `AS10 = 4.50`
+  from a circular-only formula.
+- **Known residual Excel issue, pre-existing and out of scope:**
+  `K10` evaluates to `#NAME?` due to a dynamic-array `XLOOKUP` pattern
+  introduced in `b194d8c` (pre-session). This cascades through
+  `L10, M10, AY10, X10`. Not a regression from this session — same
+  `#NAME?` chain is observed on the pre-AM/AS commit (`87ca396`). Flag
+  for a future standalone fix of the K10 `XLOOKUP(..., $K$10:$K$98 +
+  $AA$10:$AA$98, ...)` self-referential array add.
 - **Spec 7b correction 4 was only partially honored:** the plan said BJ
   (R per barrel) must compute R = A/P from true shape geometry rather
   than reusing the circle identity `D_eq/4`. The initial Slice C commit
