@@ -984,8 +984,27 @@ def add_pipe_shape_columns(wb):
             f'IF(OR(O{r}="",P{r}=""),"",PI()*O{r}*P{r}/(4*144)),'
             f'IF(O{r}="","",PI()*O{r}^2/(4*144))))'
         )
-        # BJ: Hydraulic radius R (ft per barrel). R = D_eq/4; in→ft.
-        ws[f"BJ{r}"] = f'=IF(BK{r}="","",BK{r}/48)'
+        # BJ: Hydraulic radius R = A/P, shape-aware.
+        #   circular:    R = D/4 = BK/48 ft (circle identity).
+        #   rectangular: A = O*P/144 sf; P = 2(O+P)/12 ft;
+        #                R = O*P / (24*(O+P)) ft.
+        #   elliptical:  perimeter via Ramanujan I —
+        #                P_in = (π/2)*[3(O+P) - √((3O+P)(O+3P))];
+        #                R = A/P reduces algebraically to
+        #                O*P / (24*(3(O+P) - √((3O+P)(O+3P)))) ft.
+        # Guards: for rectangular/elliptical, both O and P must be set.
+        # Spec 7b correction 4: must compute R from true geometry per
+        # shape instead of reusing the D_eq/4 circle identity.
+        ws[f"BJ{r}"] = (
+            f'=IF(N{r}="rectangular",'
+            f'IF(OR(O{r}="",P{r}=""),"",'
+            f'IFERROR(O{r}*P{r}/(24*(O{r}+P{r})),"")),'
+            f'IF(N{r}="elliptical",'
+            f'IF(OR(O{r}="",P{r}=""),"",'
+            f'IFERROR(O{r}*P{r}/(24*(3*(O{r}+P{r})'
+            f'-SQRT((3*O{r}+P{r})*(O{r}+3*P{r})))),"")),'
+            f'IFERROR(BK{r}/48,"")))'
+        )
 
         # After shift: T→W (full flow), V→Y (Manning V), Y→AB (friction slope),
         # AV→AY (Q per barrel), AW→AZ (eff D), Z→AC (slope), S→V (Manning n).
@@ -1004,6 +1023,31 @@ def add_pipe_shape_columns(wb):
         )
         ws[f"AY{r}"] = f'=IF(M{r}="","",M{r}/Q{r})'
         ws[f"AZ{r}"] = f'=BK{r}'
+
+        # Overwrite three WIP formulas whose structured refs name
+        # table-column aliases that point at wrong semantic positions.
+        # These were latent WIP bugs (dormant because WIP cells never
+        # computed); the shift exposes them by causing Excel to cache
+        # their output. For each, use a plain cell ref to the correct
+        # physical column post-shift.
+        #
+        #   X  (Q/A f/s, V) — was `=Column12/((Column13/24)^2*π)` which
+        #     resolved to Time-in-Pipe / Rain-Intensity² * π. Correct
+        #     continuity velocity is per-barrel flow / per-barrel area:
+        #     AY / BI. Automatically shape-aware because BI is.
+        #
+        #   AW (Manning n)  — was `=Column16` which resolves to Q
+        #     (barrel count) post-shift. Manning's n is at V (was S
+        #     pre-shift). Shift means V now.
+        #
+        #   AX (Slope S)    — was `=Column22` which resolves to X
+        #     (Q/A velocity) post-shift. The slope used in Manning's
+        #     for this row is the actual pipe slope AC (was Z pre-shift).
+        ws[f"X{r}"] = (
+            f'=IF(OR(AY{r}="",BI{r}="",BI{r}=0),"",AY{r}/BI{r})'
+        )
+        ws[f"AW{r}"] = f'=IF(V{r}="","",V{r})'
+        ws[f"AX{r}"] = f'=IF(AC{r}="","",AC{r})'
 
         # ----- Spec 7b Slice B Task 4: partial-flow branch -----
         # BL: DATA3 block-start row. MATCH returns 1-based relative position

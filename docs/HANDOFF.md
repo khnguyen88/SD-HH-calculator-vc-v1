@@ -1,10 +1,45 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-29, after Spec 7b was fully executed, **merged,
-pushed, and deployed**. `main` is at `fc5342b` (push `8c867f3..fc5342b`);
-`gh-pages` is at `01874f0` (push `cdd0f4a..01874f0`). Three apps served
-from gh-pages, and rectangular pipes now compute in the live calculator
-for the first time. Both chains from the prior session are now closed.
+Last updated: 2026-11-30, after a follow-up session that patched several
+regressions and pre-existing template bugs surfaced by Spec 7b Path A
+column insertion. `main` is 4 commits ahead of `origin/main`:
+`d33d946` (sheet3 metadata shifter + materialization fixes),
+`2cf7e82` (ArrayFormula.ref shift after insert_cols),
+`c69806d` (cross-sheet range endpoints no longer wrongly shifted),
+and a follow-up fixing X/AW/AX/BJ formula semantics. Three apps still
+served from gh-pages — the template fixes don't require redeploy.
+
+### What was declared complete prior but wasn't
+
+The prior session declared Spec 7b "complete" based on code structure,
+automated tests, and characterization baseline preservation. **That
+completion criterion did not include end-to-end verification that the
+template computes correct values in Excel.** A row-10 audit of
+`template_golden.xlsx` revealed:
+
+- **Pre-existing WIP bugs surfaced by the shift:** X (Q/A velocity),
+  AM (PIPE HIGH INVERT), AW (Manning n), AX (slope) use structured
+  Table4 refs (`Column12`, `Column43`, `Column16`, `Column22`) that
+  resolve to wrong semantic positions. These were latent in the WIP
+  because WIP cells were never computed; once Spec 7b caused Excel to
+  cache row-10 values, the errors became visible. X and AW and AX are
+  fixed in this session's follow-up commit. **AM and AS (upstream-pipe
+  velocity for junction loss) are still unresolved** — their intended
+  semantic target is unclear and needs human review.
+- **Spec 7b correction 4 was only partially honored:** the plan said BJ
+  (R per barrel) must compute R = A/P from true shape geometry rather
+  than reusing the circle identity `D_eq/4`. The initial Slice C commit
+  shipped `=BK/48` for all shapes, which is wrong for rectangular (by
+  ~20%) and elliptical (by ~15–25% depending on aspect). Fixed in this
+  session's follow-up to the Ramanujan-I perimeter approximation for
+  elliptical and the closed-form `O*P/(24*(O+P))` for rectangular.
+- **`_shift_refs_to_sdc` regex corrupted cross-sheet VLOOKUPs** —
+  introduced by this session's metadata work, then fixed in `c69806d`.
+  `C_FACTOR!$B$6:$V$88` was being half-rewritten to `$Y$88` on SDC-local
+  formulas. See the commit for details.
+
+Previous `fc5342b` on `main` (push `8c867f3..fc5342b`);
+`gh-pages` is at `01874f0` (push `cdd0f4a..01874f0`).
 
 Written to be read cold, by a person or a model with no prior session context.
 If you are an agent picking this up: read this file, then `CLAUDE.md`, then
