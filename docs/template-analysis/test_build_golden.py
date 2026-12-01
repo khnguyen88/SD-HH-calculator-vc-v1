@@ -6,6 +6,7 @@
 # subprocess (all 6 edits). While later tasks are still stubs, each Task N
 # adds a local `config_wb` / `junction_wb` / ... in-process fixture that
 # applies ONLY its own edit, so its tests can pass independently.
+import re
 import sys
 from pathlib import Path
 
@@ -992,3 +993,85 @@ def test_k_column_is_non_array_add_pattern(golden_built):
         assert f"MATCH(A{r},$B$10:$B$98,0)" in f, (
             f"K{r} MATCH clause malformed ({f!r})"
         )
+
+
+# ---------------------------------------------------------------------------
+# Spec 7 Path A regression: whole-column refs and the N<->O swap
+# ---------------------------------------------------------------------------
+
+_SDC_WCOL_RE = re.compile(
+    r"'STORM DRAIN COMPS'!\$([A-Z]{1,3}):\1\b"
+)
+_RANGE_RE = re.compile(
+    r"(?:(?P<sheet>'[^']+'|[A-Za-z_][A-Za-z0-9_]*)!)?"
+    r"\$?(?P<c1>[A-Z]{1,3})\$?\d+:\$?(?P<c2>[A-Z]{1,3})\$?\d+"
+)
+
+
+def _formula_text(v):
+    return v if isinstance(v, str) else getattr(v, "text", None)
+
+
+def test_hgl_whole_column_lookups_target_post_shift_columns(golden_built):
+    """The HGL XLOOKUPs pull SDC via whole-column refs, which have no row
+    digits — the Path A cell-ref shift never matched them, so every HGL
+    value read pre-shift columns (width, barrel count, angle...) after
+    the 3-column insert. Pin each return column to its post-shift letter.
+    """
+    expected = {
+        "C": "S",    # U/S invert elevation
+        "E": "T",    # D/S invert elevation
+        "H": "R",    # pipe length
+        "I": "AB",   # friction slope
+        "L": "AI",   # structure loss
+        "N": "AE",   # rim / opening elevation
+    }
+    ws = golden_built["HGL"]
+    for col_letter, want in expected.items():
+        text = _formula_text(ws[f"{col_letter}7"].value)
+        assert text, f"HGL!{col_letter}7 has no formula"
+        assert f"'STORM DRAIN COMPS'!${want}:${want}" in text, (
+            f"HGL!{col_letter}7 does not return SDC column {want} "
+            f"(whole-column ref not shifted?): {text!r}"
+        )
+
+
+def test_hgl_25year_size_lookup_not_half_swapped(golden_built):
+    """The N<->O swap once matched cell-by-cell, so `SDC!$N$10:$N$97`
+    came out half-swapped as `$O$10:$N$97` (a reversed range). The size
+    lookup must read the Size/Height column O at BOTH endpoints."""
+    text = _formula_text(golden_built["HGL(25YEAR)"]["Q7"].value)
+    assert text, "HGL(25YEAR)!Q7 has no formula"
+    assert "INDEX('STORM DRAIN COMPS'!$O$10:$O$97" in text, (
+        f"HGL(25YEAR)!Q7 size lookup malformed: {text!r}"
+    )
+
+
+def test_hgl_25year_rim_lookup_targets_rim_column(golden_built):
+    """The 25-yr rim lookup resolves its return column from the row-8
+    header, so it must land on the rim column (AE post-shift), not on
+    the pre-shift AB constant."""
+    ws = golden_built["HGL(25YEAR)"]
+    text = _formula_text(ws["X7"].value)
+    assert text, "HGL(25YEAR)!X7 has no formula"
+    assert "'STORM DRAIN COMPS'!$AE:$AE" in text, (
+        f"HGL(25YEAR)!X7 rim lookup does not target rim column AE: {text!r}"
+    )
+
+
+def test_golden_has_no_reversed_column_ranges(golden_built):
+    """A reversed range (`$O$10:$N$97`) is the signature of a
+    half-applied column swap/shift. None may exist anywhere."""
+    for ws in golden_built.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                text = _formula_text(cell.value)
+                if not text:
+                    continue
+                for m in _RANGE_RE.finditer(text):
+                    c1 = openpyxl.utils.column_index_from_string(m.group("c1"))
+                    c2 = openpyxl.utils.column_index_from_string(m.group("c2"))
+                    assert c1 <= c2, (
+                        f"{ws.title}!{cell.coordinate} has reversed range "
+                        f"{m.group('c1')}:{m.group('c2')} in {text!r}"
+                    )

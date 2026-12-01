@@ -301,15 +301,31 @@ HGL_COL_RIM_IN_PLACE = "N"      # TOP/OPENING ELEV OF "FROM" STR (HGL sheet only
 
 SDC_LOOKUP_A = "'STORM DRAIN COMPS'!$A:$A"
 SDC_LOOKUP_B = "'STORM DRAIN COMPS'!$B:$B"
-SDC_RIM_RETURN = "'STORM DRAIN COMPS'!$AB:$AB"
+SDC_RIM_HEADER = "Str Top Elevation or Opening (From)"
 
 
-def _rim_cell_formula_for_hgl_25year(r):
+def _sdc_rim_return_ref(wb):
+    # Resolve the rim column from its row-8 header so the lookup is
+    # correct whether the input is the pre-shift WIP (rim at AB) or an
+    # already-built golden (rim at AE). A hard-coded letter made the
+    # builder non-idempotent: the first run's ref was shifted AB->AE by
+    # the Path A pass, then a re-run wrote AB back.
+    sdc = wb["STORM DRAIN COMPS"]
+    for cell in sdc[8]:
+        if cell.value == SDC_RIM_HEADER:
+            letter = cell.column_letter
+            return f"'STORM DRAIN COMPS'!${letter}:${letter}"
+    raise RuntimeError(
+        f"header {SDC_RIM_HEADER!r} not found on STORM DRAIN COMPS row 8"
+    )
+
+
+def _rim_cell_formula_for_hgl_25year(r, rim_return):
     # HGL(25YEAR) has no rim column; pull from SDC via (From, To) pair.
     return (
         f'IF(OR(A{r}="",B{r}=""),"",'
         f'XLOOKUP(1,({SDC_LOOKUP_A}=$A{r})*({SDC_LOOKUP_B}=$B{r}),'
-        f'{SDC_RIM_RETURN}))'
+        f'{rim_return}))'
     )
 
 
@@ -400,9 +416,10 @@ def add_hgl_crown_ceiling_checks(wb):
         start_search_letter="S",  # Q is user-input, R is a note
     )
     hgl25 = wb["HGL(25YEAR)"]
+    rim_return = _sdc_rim_return_ref(wb)
     _add_checks_to_hgl_sheet(
         hgl25,
-        rim_formula_fn=_rim_cell_formula_for_hgl_25year,
+        rim_formula_fn=lambda r: _rim_cell_formula_for_hgl_25year(r, rim_return),
         start_search_letter="W",  # Q-V are 25-yr aux columns
     )
 
@@ -714,6 +731,17 @@ _PATH_A_CELL_REF_RE = re.compile(
     r"(?P<abs_col2>\$?)(?P<col2>[A-Z]{1,3})(?P<abs_row2>\$?)(?P<row2>\d+))?"
 )
 
+# Whole-column refs (`SDC!$O:$O`) have no row digits, so the cell-ref
+# pattern never matches them — without this second pattern the HGL
+# XLOOKUPs kept pointing at pre-shift columns after the Path A insert.
+# The (?!\d) lookahead keeps `A1:B2` ranges and `O10` cells from being
+# half-matched as bare column letters.
+_PATH_A_WCOL_REF_RE = re.compile(
+    r"(?:(?P<sheet>'[^']+'|[A-Za-z_][A-Za-z0-9_]*)!)?"
+    r"(?P<abs_col1>\$?)(?P<col1>[A-Z]{1,3}):(?P<abs_col2>\$?)(?P<col2>[A-Z]{1,3})"
+    r"(?!\d)"
+)
+
 
 def _shift_refs_to_sdc(formula, local_sheet, target_sheet="STORM DRAIN COMPS",
                       insert_at=PATH_A_INSERT_AT, amount=PATH_A_SHIFT_BY):
@@ -755,7 +783,26 @@ def _shift_refs_to_sdc(formula, local_sheet, target_sheet="STORM DRAIN COMPS",
 
         return out
 
-    return _PATH_A_CELL_REF_RE.sub(replace, formula)
+    def replace_wcol(m):
+        sheet = m.group("sheet")
+        if sheet is not None:
+            is_target = sheet.strip("'").lower() == target_norm
+        else:
+            is_target = (local_sheet.lower() == target_norm)
+        if not is_target:
+            return m.group(0)
+
+        prefix = (sheet + "!") if sheet else ""
+        new_cols = []
+        for abs_col, col in ((m.group("abs_col1"), m.group("col1")),
+                             (m.group("abs_col2"), m.group("col2"))):
+            idx = _u.column_index_from_string(col)
+            new_col = shift_one(col, idx, True) if idx >= insert_at else col
+            new_cols.append(abs_col + new_col)
+        return prefix + new_cols[0] + ":" + new_cols[1]
+
+    shifted = _PATH_A_CELL_REF_RE.sub(replace, formula)
+    return _PATH_A_WCOL_REF_RE.sub(replace_wcol, shifted)
 
 
 def _swap_n_and_o_refs_on_sdc(wb):
@@ -765,14 +812,18 @@ def _swap_n_and_o_refs_on_sdc(wb):
     import openpyxl.utils as _u
     from openpyxl.worksheet.formula import ArrayFormula
     target_norm = "storm drain comps"
+    # Range-aware: match a cell OR a two-endpoint range as one unit so
+    # the sheet qualifier governs BOTH endpoints. The prior cell-by-cell
+    # pattern left `SDC!$N$10:$N$97` half-swapped as `$O$10:$N$97` — the
+    # second endpoint lost the qualifier and read as a local ref.
     SWAP_RE = re.compile(
         r"(?:(?P<sheet>'[^']+'|[A-Za-z_][A-Za-z0-9_]*)!)?"
         r"(?P<abs_col>\$?)(?P<col>N|O)(?P<abs_row>\$?)(?P<row>\d+)"
+        r"(?::(?P<abs_col2>\$?)(?P<col2>N|O)(?P<abs_row2>\$?)(?P<row2>\d+))?"
     )
 
     def replace(local_sheet, m):
         sheet = m.group("sheet")
-        col = m.group("col")
         if sheet is not None:
             sheet_clean = sheet.strip("'")
             is_target = sheet_clean.lower() == target_norm
@@ -780,12 +831,21 @@ def _swap_n_and_o_refs_on_sdc(wb):
             is_target = (local_sheet.lower() == target_norm)
         if not is_target:
             return m.group(0)
-        new_col = "O" if col == "N" else "N"
-        return (
-            (m.group("sheet") + "!" if sheet else "")
-            + m.group("abs_col") + new_col
+
+        def swapped(col):
+            return "O" if col == "N" else "N"
+
+        out = (
+            (sheet + "!" if sheet else "")
+            + m.group("abs_col") + swapped(m.group("col"))
             + m.group("abs_row") + m.group("row")
         )
+        if m.group("col2") is not None:
+            out += (
+                ":" + m.group("abs_col2") + swapped(m.group("col2"))
+                + m.group("abs_row2") + m.group("row2")
+            )
+        return out
 
     for ws in wb.worksheets:
         for row in ws.iter_rows():
