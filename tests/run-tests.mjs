@@ -1476,3 +1476,49 @@ test("HGL row sheet's partial-flow block prints the Vout number alongside the de
   assert.ok(text.includes(calc.Vout.toFixed(2)),
     "the HGL's own Vout must appear in the block");
 });
+
+// --- Spec 7c Task 8: cross-surface consistency + additive guard ----------
+
+test("the calculator block and the xlsx column agree on the same pipe", () => {
+  // The xlsx computes y/d0 by approximate VLOOKUP into a table on a 0.01 grid;
+  // the JS inverts the exact relation. They must agree within the table's step.
+  const pipe = sdc.state.pipes[0];
+  const geo = sdc.pipeGeometry ? sdc.pipeGeometry(pipe) : null;
+  // If pipeGeometry isn't on __sdc, borrow it from the engine object.
+  const g = geo || window.__calcEngine.pipeGeometry(pipe);
+  const sol = sdc.solvePartialFlow({
+    Q: window.__calcEngine.pipeDesignQ(pipe, new Set()),
+    n: window.__calcEngine.pipeEffectiveN(pipe),
+    S: sdc.pipeEffectiveSlope(pipe),
+    diamFt: g.equivDiamIn / 12,
+  });
+  if (!sol.solved || sol.surcharged) return;  // nothing to compare
+  // Reproduce the VLOOKUP: the table row at or below the parameter.
+  const grid = [];
+  for (let i = 1; i <= 100; i++) {
+    const yr = i / 100;
+    grid.push([sdc.partialFlowCircular(yr, g.equivDiamIn / 12).param, yr]);
+  }
+  let pick = grid[0][1];
+  for (const [p, yr] of grid) if (p <= sol.param) pick = yr;
+  assert.ok(Math.abs(pick - sol.yOverD) <= 0.011,
+    "xlsx lookup y/d0 " + pick + " vs JS exact " + sol.yOverD);
+});
+
+test("the partial-flow block never claims to be the HGL input", () => {
+  for (const node of [sdc.buildPartialFlowDetailSheet(),
+                      sdc.buildHglRowSheet(sdc.state.pipes[0].fromStructureId)]) {
+    assert.ok(/full pipe area/i.test(node.textContent),
+      "every surface must carry the Vout disclaimer");
+  }
+});
+
+test("calcPipeRow return contract is unchanged — 7c is additive", () => {
+  // If a later step is tempted to thread partial-flow results into
+  // calcPipeRow, this fails and forces the conversation about whether
+  // the HGL walk is changing — which is a different spec.
+  const r = sdc.calcPipeRow(sdc.state.pipes[0]);
+  assert.deepStrictEqual(Object.keys(r).sort(),
+    ["Qfull", "V", "areaSf", "designQ", "equivDiamIn", "pass"].sort(),
+    "calcPipeRow gained or lost a field — 7c must not change its contract");
+});

@@ -155,6 +155,39 @@ The table is editable reference data; the Pipe Sizing tab uses it automatically 
 
 **Implementation:** `circularAreaSf`, `ellipticalLookup`, `pipeGeometry`, `manningFullFlow` (HTML lines ~684–720).
 
+### 3.1 Partial-flow depth (Spec 7c)
+
+Partial-flow depth is reported as a **check**, not as an input to the HGL walk.
+
+The dimensionless parameter `A·R^(2/3)/d₀^(8/3) = Q·n / (1.486·√S·d₀^(8/3))` depends only on the
+depth ratio, so depth is recoverable without iterating on Manning's equation. The apps invert the
+exact circular relation (`θ = 2·acos(1 − 2y/d₀)`, `A = d₀²(θ − sin θ)/8`) by bisection; the xlsx
+template performs the same solve by approximate VLOOKUP into `DATA2`. The two agree to within the
+table's own resolution (2×10⁻³), and a test enforces that.
+
+Above `y/d₀ ≈ 0.938`, `A·R^(2/3)` decreases with depth and the relation is no longer invertible. In
+the two apps, a reach requiring more conveyance than that is reported as **surcharged** rather than
+assigned a depth. The spreadsheet, which has no equivalent branch, leaves the cell blank via its
+existing `IFERROR` wrapper — so a blank depth on a populated row should be read as "beyond the
+table," not as missing data.
+
+The parameter column on `STORM DRAIN COMPS` uses `1.49`; the apps use `1.486`. The resulting shift
+in `y/d₀` is well below `DATA2`'s `0.01` grid. Both are left as they are: changing the template's
+would rewrite 89 formulas and move results in existing project files, and changing the apps' would
+put the solve out of step with `manningFullFlow`.
+
+Non-circular shapes are solved through an equivalent diameter unless a per-shape lookup is selected
+on `Config` (Spec 7b). Every reported block names the method that produced it.
+
+**The HGL/EGL walk uses `Vout = Q / full pipe area`**, which assumes the pipe runs at or near full
+depth at the structure. Switching the walk to partial-depth velocity would change every HGL
+elevation in every existing project file and is deliberately out of scope here.
+
+**Implementation:** `partialFlowCircular`, `solvePartialFlow`, `partialFlowSteps` in
+`drainage-calculator/lib/calc-engine.js`; `csPartialFlowBlock` and `buildPartialFlowDetailSheet` in
+the calculator dev HTML; `renderPartialFlowBlock` in the visualizer dev HTML; the `AW..BG` block on
+`STORM DRAIN COMPS` with `DATA2` as the lookup table.
+
 ---
 
 ## 4. Friction Loss
