@@ -1,14 +1,20 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-11-30 (second pass), after a follow-up session that
-patched several regressions and pre-existing template bugs surfaced by
-Spec 7b Path A column insertion. `main` is 5 commits ahead of
-`origin/main`:
+Last updated: 2026-12-01. The 2026-11-30/12-01 session landed Chain C
+(xlsx export parity), the Examples/References views, the bburg→g-town
+rename, and closed the dirty-file root causes; see
+`docs/SESSION-MEMO-2026-12-01.md`. The 2026-12-01 follow-up re-sourced the
+three soft QA/QC citation thresholds (HYD-001/002/011 — see the resolved
+correction below). `main` is in sync with `origin/main` (verified
+2026-12-01). Earlier context: the 2026-11-30 second pass patched
+several regressions and pre-existing template bugs surfaced by
+Spec 7b Path A column insertion — commits
 `d33d946` (sheet3 metadata shifter + materialization fixes),
 `2cf7e82` (ArrayFormula.ref shift after insert_cols),
 `c69806d` (cross-sheet range endpoints no longer wrongly shifted),
 `87ca396` (X/AW/AX/BJ formula semantics),
-and `24bd53b` (AM/AS per-row rewrite — the previously-"unresolved" pair).
+and `24bd53b` (AM/AS per-row rewrite — the previously-"unresolved" pair),
+all now pushed.
 Three apps still served from gh-pages — the template fixes don't require
 redeploy.
 
@@ -148,20 +154,28 @@ If you read the plan next, treat these as authoritative over the plan text.
   `node_modules/`. Added `qa-qc-checker/qaqc-tests/.gitignore` to match
   `tests/.gitignore` and `visualizer/visualizer-tests/.gitignore`.
   `package-lock.json` IS tracked in each test dir (convention).
-- **Task 1 citation table — several rows carry weakly-sourced thresholds the
-  spec arguably should have forced to `UNSOURCED`.** The Task 1 subagent chose
-  to record every row with a value plus a Notes caveat rather than mark
-  anything `UNSOURCED`. Three rows worth re-reading before shipping:
-  - **HYD-001 fail 2 ft/s** — warn 3 ft/s is MDSHA §5.3.4 B; fail 2 ft/s is
-    HDS-5 convention, not in the repo PDFs.
-  - **HYD-002 fail 15 ft/s** — warn 10 ft/s is MCDOT §4.5.3.1; fail 15 ft/s is
-    HDS-5 convention, not in the repo PDFs.
-  - **HYD-011 warn 0.5 ft, fail 1 ft** — the sourced trigger is PGCo G-25 at
-    2 ft; the 0.5/1 ft thresholds are engineering judgment.
-  An honest cleanup here is a small follow-up commit on the citation table
-  that moves these three to `UNSOURCED` and leaves the rule unimplemented
-  until a human adjudicates. The rules currently fire against the softer
-  thresholds.
+- **Task 1 citation table — three soft-sourced rows RESOLVED (2026-12-01).**
+  The Task 1 subagent chose to record every row with a value plus a Notes
+  caveat rather than mark anything `UNSOURCED`. A full-text search of every
+  repo PDF (pdftotext + grep) found direct sources for two and none for the
+  third, and the rules were re-sourced accordingly (user-approved):
+  - **HYD-001** — fail moved 2 → **2.5 fps**, now directly cited:
+    MDSHA §5.2.5 B (p 5-5) "Design storm drains such that full flow
+    velocities are not less than 2.5 fps." Warn stays 3 fps
+    (MDSHA §5.3.4 B + HEC-22 §9.2.3 + PGCo SWM Manual Ch. 8 ¶6).
+  - **HYD-002** — the 15 fps fail appears in **no repo PDF** and was removed.
+    The rule is now warn-only at > 10 fps, which is double-sourced:
+    MDSHA §5.2.5 C (p 5-5) "velocities in excess of 10 fps should be
+    avoided because of the potential for abrasion" + MCDOT §4.5.3.1 (p 57,
+    outlet). The PGCo SWM Design Manual was added to the citation table's
+    source-doc list (corroborating 3.0 fps on HYD-001).
+  - **HYD-011** — warn moved 0.5 → **2 ft**, cited to PGCo G-25 (p 10,
+  granite-block treatment past 2 ft) with MCDOT §4.2.4(2)(b)'s 1.5:1
+  shaped-channel limit as the equivalent trigger. Fail column emptied —
+  also fixing a pre-existing table/code discrepancy: the table claimed
+  "fail at 1 ft" but the code had only ever emitted warns. qaqc-tests
+  104 → 106 (warn/boundary tests replacing the fail test; planted-defect
+  fixture unaffected — it only plants HYD-007).
 - **Task 6 HYD-007 Manning's-n band.** Plan's inline constants were
   `LO = 0.009, HI = 0.024` but the plan's own test asserted warn on `n =
   0.009` (strict-less fails). Widened to `LO = 0.010, HI = 0.035` per MDSHA
