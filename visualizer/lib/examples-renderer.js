@@ -7,15 +7,141 @@
 
   function renderExample(example, engine, el, fmt){
     if (example.kind === "junction") {
-      // Filled in by Task 5.
-      return el("section", { class: "example-section",
-        "data-example-id": example.id }, [
-        el("h2", { class: "example-title" }, example.label),
-        el("div", { class: "example-pending" },
-          "(junction walkthrough — Task 5)"),
-      ]);
+      return renderJunctionExample(example, engine, el, fmt);
     }
     return renderPipeExample(example, engine, el, fmt);
+  }
+
+  function renderJunctionExample(ex, engine, el, fmt){
+    const outGeo = engine.pipeGeometry({ shape: ex.outgoing.shape,
+                                         size: ex.outgoing.size });
+    const Vout = ex.totalQ / outGeo.areaSf;
+    // Smaller-Lv rule: governing deflection is the smaller one.
+    const governing = ex.inflows.reduce(
+      (a, b) => a.angleDeg <= b.angleDeg ? a : b);
+    const kb = engine.kAhFromAngle("access_hole", governing.angleDeg);
+    const Hb = kb * Vout * Vout / (2 * engine.G);
+
+    const givenKids = [
+      el("h3", { class: "cs-section-title" }, "Given"),
+      csEq(el, "Outgoing pipe",
+        ex.outgoing.shape + " " + ex.outgoing.size + " in", "", "", ""),
+      csEq(el, "Total Q",  fmt(ex.totalQ, 2), "", "", "cfs"),
+    ];
+    for (const inp of ex.inflows) {
+      givenKids.push(csEq(el, "Inflow " + inp.id + " — deflection",
+        fmt(inp.angleDeg, 1) + "°", "", "", ""));
+      givenKids.push(csEq(el, "Inflow " + inp.id + " — Q",
+        fmt(inp.Q, 2), "", "", "cfs"));
+    }
+
+    const kids = [
+      el("h2", { class: "example-title" }, ex.label),
+      el("div", { class: "cs-section" }, givenKids),
+      el("div", { class: "cs-section" }, [
+        el("h3", { class: "cs-section-title" },
+          "Controlling-angle rule"),
+        el("div", { class: "cs-note" },
+          "MDSHA Ch. 5 / MCDOT §4.3.2.3: smaller-Lv's angle controls " +
+          "(default). Lv = 1 − k_Ah, so the smaller k_Ah governs — i.e. " +
+          "the smaller deflection wins."),
+        csEq(el, "Governing deflection",
+          fmt(governing.angleDeg, 1) + "° (Inflow " + governing.id + ")",
+          "", "", ""),
+      ]),
+      el("div", { class: "cs-section" }, [
+        el("h3", { class: "cs-section-title" },
+          "k_Ah from HEC-22 Table 9.4"),
+        el("div", { class: "cs-note" },
+          "Piecewise linear in interior angle θ = 180° − deflection. " +
+          "Knots at θ = 180°, 157.5°, 135°, 120°, 90° (deflection 0°, " +
+          "22.5°, 45°, 60°, 90°)."),
+        renderKbCurve(governing.angleDeg, engine, el, fmt),
+        csEq(el, "k_Ah (interpolated)",
+          "kAhFromAngle(access_hole, " + fmt(governing.angleDeg, 1) + "°)",
+          "", fmt(kb, 3), ""),
+      ]),
+      el("div", { class: "cs-section" }, [
+        el("h3", { class: "cs-section-title" }, "Structure loss Hb"),
+        csEq(el, "Vout = Q / A_outgoing",
+          fmt(ex.totalQ, 2) + " / " + fmt(outGeo.areaSf, 3),
+          fmt(Vout, 2), "", "fps"),
+        csEq(el, "Hb = k_Ah · Vout² / 2g",
+          fmt(kb, 3) + " · " + fmt(Vout, 2) + "² / " + fmt(2 * engine.G, 1),
+          fmt(Hb, 3), "", "ft"),
+      ]),
+    ];
+    return el("section", { class: "example-section",
+      "data-example-id": ex.id }, kids);
+  }
+
+  // Compact SVG: deflection on x (0..90°), k_Ah on y (0..1.5). Four
+  // linear segments between the HEC-22 knots, with the picked point
+  // marked as a filled circle.
+  function renderKbCurve(pickedDeg, engine, el, fmt){
+    const W = 320, H = 160, pad = 24;
+    const xs = [0, 22.5, 45, 60, 90];
+    const pts = xs.map(d => ({
+      x: d,
+      y: engine.kAhFromAngle("access_hole", d)
+    }));
+    const xMax = 90, yMax = 1.5;
+    const sx = (x) => pad + (x / xMax) * (W - 2 * pad);
+    const sy = (y) => H - pad - (y / yMax) * (H - 2 * pad);
+    const poly = pts.map(p => sx(p.x) + "," + sy(p.y)).join(" ");
+
+    const pickedY = engine.kAhFromAngle("access_hole", pickedDeg);
+
+    const svgns = "http://www.w3.org/2000/svg";
+    const svgEl = (tag, attrs) => {
+      const e = document.createElementNS(svgns, tag);
+      if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+      return e;
+    };
+    const svg = el("svg", {
+      "data-kb-curve": "",
+      width: String(W), height: String(H),
+      viewBox: "0 0 " + W + " " + H,
+      style: "background: var(--panel-bg, #f8f8f8); border: 1px solid #ccc;",
+    });
+    svg.setAttribute("xmlns", svgns);
+
+    const axisX = svgEl("line", {
+      x1: pad, y1: H - pad, x2: W - pad, y2: H - pad,
+      stroke: "#666", "stroke-width": "1",
+    });
+    const axisY = svgEl("line", {
+      x1: pad, y1: pad, x2: pad, y2: H - pad,
+      stroke: "#666", "stroke-width": "1",
+    });
+    const curve = svgEl("polyline", {
+      points: poly, fill: "none",
+      stroke: "#1a7", "stroke-width": "2",
+    });
+    const xLabel = svgEl("text", {
+      x: W / 2, y: H - 6,
+      "font-size": "10", "text-anchor": "middle", fill: "#333",
+    });
+    xLabel.textContent = "deflection (°)";
+    const yLabel = svgEl("text", {
+      x: 8, y: H / 2,
+      "font-size": "10", "text-anchor": "middle", fill: "#333",
+      transform: "rotate(-90 8 " + (H / 2) + ")",
+    });
+    yLabel.textContent = "k_Ah";
+    const marker = svgEl("circle", {
+      "data-kb-pick": "",
+      cx: sx(pickedDeg), cy: sy(pickedY), r: "4",
+      fill: "#c22", stroke: "#000", "stroke-width": "1",
+    });
+
+    svg.appendChild(axisX);
+    svg.appendChild(axisY);
+    svg.appendChild(curve);
+    svg.appendChild(xLabel);
+    svg.appendChild(yLabel);
+    svg.appendChild(marker);
+    return svg;
   }
 
   function renderPipeExample(ex, engine, el, fmt){

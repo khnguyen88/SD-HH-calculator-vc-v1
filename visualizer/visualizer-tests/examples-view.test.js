@@ -149,3 +149,40 @@ test("DATA2 slice numeric values match partialFlowCircular at the printed y/d₀
   assert.ok(Math.abs(aText - g.areaSf) < 1e-3,
     "slice A/d² " + aText + " vs engine " + g.areaSf);
 });
+
+test("junction example renders with its label and mentions kB", () => {
+  const node = render("junction-2in");
+  assert.equal(node.querySelector("h2").textContent,
+    "Junction — 2 inflows, controlling-angle Hb");
+  assert.ok(/kB|k_?Ah|controlling.?angle/i.test(node.textContent),
+    "junction must mention kB / kAh / controlling angle");
+});
+
+test("junction example cites MDSHA / MCDOT for the smaller-Lv rule", () => {
+  const node = render("junction-2in");
+  assert.ok(/MDSHA|MCDOT|smaller.?Lv/i.test(node.textContent),
+    "junction must cite the governing agency rule");
+});
+
+test("junction example renders an SVG kB curve with the picked angle marked", () => {
+  const node = render("junction-2in");
+  const svg = node.querySelector("svg[data-kb-curve]");
+  assert.ok(svg, "junction must render a kB curve SVG");
+  const marker = svg.querySelector("[data-kb-pick]");
+  assert.ok(marker, "SVG must mark the picked angle");
+});
+
+test("junction Hb equals engine kAhFromAngle × Vout²/(2g)", () => {
+  const { window } = loadVisualizer();
+  const engine = window.__calcEngine;
+  const ex = window.__examplesData.EXAMPLES.find(e => e.id === "junction-2in");
+  const outGeo = engine.pipeGeometry({ shape: ex.outgoing.shape, size: ex.outgoing.size });
+  const Vout = ex.totalQ / outGeo.areaSf;
+  // Smaller-Lv rule -> the smaller deflection (30°) governs.
+  const governing = ex.inflows.reduce((a, b) => a.angleDeg <= b.angleDeg ? a : b);
+  const kb = engine.kAhFromAngle("access_hole", governing.angleDeg);
+  const Hb = kb * Vout * Vout / (2 * engine.G);
+  const node = render("junction-2in");
+  assert.ok(node.textContent.includes(Hb.toFixed(3)),
+    "engine Hb " + Hb.toFixed(3) + " not in rendered text");
+});
