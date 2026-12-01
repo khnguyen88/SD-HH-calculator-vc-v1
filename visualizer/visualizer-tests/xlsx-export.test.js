@@ -62,3 +62,48 @@ test("exportVisualizerAsXlsx writes bookSST:true round-trip", async () => {
   assert.ok(re.SheetNames.indexOf("STORM DRAIN COMPS") !== -1,
     "bookSST:true round-trip lost STORM DRAIN COMPS");
 });
+
+test("visualizer export round-trips through the shape reader", async () => {
+  const { window } = loadVisualizer({ XLSX });
+  window.loadSample("calculator-demo");
+  const impBefore = window.state.imported;
+  const seedStructures = impBefore.structures.length;
+  const seedPipes = impBefore.pipes.length;
+
+  const wb = await window.__xlsxExportAdapter.exportVisualizerAsXlsx(
+    impBefore, window.__xlsxWriter, window.__calcEngine);
+  const buf = window.XLSX.write(wb, {
+    bookType: "xlsx", type: "buffer", bookSST: true,
+  });
+  const reParsed = window.XLSX.read(buf, { type: "buffer" });
+
+  const reader = window.__xlsxShapeReader;
+  assert.strictEqual(reader.detectShape(reParsed), "robust");
+  const model = reader.readRobustWorkbook(reParsed);
+
+  assert.strictEqual(model.structures.length, seedStructures,
+    "viz export -> shape reader structure count drift");
+  assert.strictEqual(model.pipes.length, seedPipes,
+    "viz export -> shape reader pipe count drift");
+
+  const beforeIds = impBefore.pipes.map(p => p.fromId).sort();
+  const afterIds = model.pipes.map(p => p.fromId).sort();
+  assert.deepStrictEqual(afterIds, beforeIds,
+    "viz pipe fromId set drifted on round-trip");
+});
+
+test("visualizer reads docs/template_golden.xlsx without errors", () => {
+  const { window } = loadVisualizer({ XLSX });
+  const path = require("path");
+  const fs = require("fs");
+  const goldenBytes = fs.readFileSync(
+    path.join(__dirname, "..", "..", "docs", "template_golden.xlsx"));
+  const wb = window.XLSX.read(goldenBytes, { type: "buffer" });
+  const reader = window.__xlsxShapeReader;
+  // Golden is simple-shape (no Outlet Structures sheet) — see the
+  // matching assertion in tests/xlsx-roundtrip.test.mjs.
+  assert.strictEqual(reader.detectShape(wb), "simple");
+  const model = reader.readSimpleWorkbook(wb);
+  assert.ok(Array.isArray(model.pipes));
+  assert.ok(Array.isArray(model.structures));
+});
