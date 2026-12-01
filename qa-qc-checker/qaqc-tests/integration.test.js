@@ -147,6 +147,31 @@ test("a legacy in-progress template does not crash and degrades INT-* to info", 
     + "INT-* must degrade to info, not fail.");
 });
 
+test("the legacy WIP reads correct inverts — no false GEO-001", async () => {
+  // Regression: readSimpleWorkbook used to apply post-Spec-7 hard-coded
+  // column letters to this pre-Spec-7 file, reading Manning n as the U/S
+  // invert (0.013 → "0.01") and full-flow capacity as the D/S invert
+  // (3.53) — GEO-001 flagged I-3→MH-4 as "rises 3.52 ft over 10.00 ft".
+  // The reader now resolves columns from the STORM DRAIN COMPS row-8
+  // headers, so both template layouts read at their own letters.
+  const { model, run } = await checkFile(
+    path.join(REPO, "docs", "template_wip_new.xlsx"));
+  const pipe = model.pipes.find((p) => p.fromId === "I-3" && p.toId === "MH-4");
+  assert.ok(pipe, "I-3→MH-4 pipe not found in the WIP read");
+  assert.ok(Number(pipe.usInvert) > Number(pipe.dsInvert),
+    "I-3→MH-4 must fall, not rise — reader picked wrong invert columns: "
+    + JSON.stringify({ usInvert: pipe.usInvert, dsInvert: pipe.dsInvert }));
+  assert.ok(0.005 <= Number(pipe.n) && Number(pipe.n) <= 0.03,
+    "Manning n out of range — reader picked the wrong n column: " + pipe.n);
+  assert.strictEqual(model.hydraulics.jurisdiction, "Prince George's County",
+    "jurisdiction moved off T3 in the legacy layout; the row-3 county scan "
+    + "must find it (previously defaulted to MCDOT).");
+  const geo001fails = Array.from(run.findings).filter(
+    (f) => f.ruleId === "GEO-001" && f.severity === "fail");
+  assert.strictEqual(geo001fails.length, 0,
+    "GEO-001 must not fail on the WIP — every WIP pipe falls in the field.");
+});
+
 test("a calculator-native export reads and checks end to end", async () => {
   const { model, run } = await checkFile(
     path.join(REPO, "visualizer", "visualizer-tests", "fixtures",
