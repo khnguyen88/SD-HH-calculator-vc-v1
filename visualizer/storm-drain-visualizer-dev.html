@@ -2668,9 +2668,48 @@
       csFormula("Hb (2-inflow controlling)", null, fmtNum(res.Hb, 4), "ft (detail in task-30)")]);
   }
 
+  // Spec 7c: wire the pipe reach panel to the shared partial-flow solve.
+  // calc-engine.js is already inlined by build-visualizer.js, so its exports
+  // are on window.__calcEngine at this point.
+  function pipePartialFlowSteps(row) {
+    const d = row.detail || {};
+    const shape = d.shape || "circular";
+    const size = d.size;
+    const diamFt = pipeBarrelHeightFt(shape, size);
+    const inputs = {
+      Q: Number(d.designQ), n: Number(d.n), S: Number(d.slope),
+      diamFt, shape, areaFullSf: pipeArea(shape, size),
+      configMethod: d.partialFlowMethod,
+      label: row.label || row.id || "pipe",
+    };
+    const engine = window.__calcEngine;
+    return { inputs, block: engine.partialFlowSteps(inputs) };
+  }
+
+  function renderPartialFlowBlock(row) {
+    const { block } = pipePartialFlowSteps(row);
+    const kids = [
+      el("div", { class: "cs-section-title" }, "Partial flow — " + block.label),
+      el("div", { class: "cs-note" }, "method: " + block.method),
+    ];
+    for (const s of block.steps) {
+      kids.push(csResult(
+        s.label + ": " + s.expr + (s.substituted ? " = " + s.substituted : ""),
+        s.result,
+        s.units
+      ));
+    }
+    if (block.note) kids.push(el("div", { class: "cs-note" }, block.note));
+    kids.push(el("div", { class: "cs-note" }, block.hglNote));
+    return el("div", { class: "cs-section", "data-pf-block": block.label }, kids);
+  }
+
   // Default expanded renderer — replaced by task-28/29 per row kind.
   function renderExpandedRow(row) {
-    if (typeof renderHfRow === "function" && row.kind === "hf")   return renderHfRow(row);
+    if (typeof renderHfRow === "function" && row.kind === "hf") {
+      const base = renderHfRow(row);
+      return el("div", null, [base, renderPartialFlowBlock(row)]);
+    }
     if (typeof renderHbRow === "function" && row.kind === "hb") {
       const base = renderHbRow(row);
       // The EGL step across the structure — pipe rows carry their own
