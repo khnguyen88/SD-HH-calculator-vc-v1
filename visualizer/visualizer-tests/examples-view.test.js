@@ -109,3 +109,43 @@ test("every pipe example shows the friction-loss step Hf = Sf·L", () => {
       id + ": friction slope Sf missing");
   }
 });
+
+test("circ-24-1 DATA2 slice shows 7 rows with the picked y/d₀ highlighted", () => {
+  const node = render("circ-24-1");
+  const slice = node.querySelector("[data-data2-slice]");
+  assert.ok(slice, "DATA2 slice container missing");
+  const rows = slice.querySelectorAll("tr");
+  // 1 header + 7 data rows
+  assert.strictEqual(rows.length, 8,
+    "DATA2 slice must show a header plus 7 data rows, got " + rows.length);
+  const highlighted = slice.querySelectorAll("tr.cs-row-picked");
+  assert.strictEqual(highlighted.length, 1,
+    "exactly one row must be highlighted as the picked y/d₀");
+});
+
+test("DATA2 slice header names the three columns in engineering notation", () => {
+  const node = render("circ-24-1");
+  const header = node.querySelector("[data-data2-slice] tr");
+  assert.ok(/y\/d/i.test(header.textContent), "slice must name y/d₀");
+  assert.ok(/A·R|AR\^|A R/.test(header.textContent) || /param/i.test(header.textContent),
+    "slice must name the Manning parameter column");
+  assert.ok(/A\/d|A\/Do/i.test(header.textContent),
+    "slice must name the A/d₀² column");
+});
+
+test("DATA2 slice numeric values match partialFlowCircular at the printed y/d₀", () => {
+  const { window } = loadVisualizer();
+  const engine = window.__calcEngine;
+  const node = render("circ-24-1");
+  const slice = node.querySelector("[data-data2-slice]");
+  const rows = slice.querySelectorAll("tr.cs-row-picked td");
+  // Columns: y/d₀, parameter, A/d₀²
+  const yr = parseFloat(rows[0].textContent);
+  const paramText = parseFloat(rows[1].textContent);
+  const aText = parseFloat(rows[2].textContent);
+  const g = engine.partialFlowCircular(yr, 1.0);
+  assert.ok(Math.abs(paramText - g.param) < 1e-3,
+    "slice parameter " + paramText + " vs engine " + g.param);
+  assert.ok(Math.abs(aText - g.areaSf) < 1e-3,
+    "slice A/d² " + aText + " vs engine " + g.areaSf);
+});

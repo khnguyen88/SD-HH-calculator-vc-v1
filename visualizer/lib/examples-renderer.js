@@ -218,11 +218,41 @@
     ]);
   }
 
-  // Placeholder; replaced by Task 4.
+  // Spec 7c Task 8 verified: closed-form A·R^(2/3)/d₀^(8/3), A/d₀² match
+  // DATA2's tabulated values to 2×10⁻³. Rather than inline 100 rows of
+  // numeric data (and risk drift), the slice is computed on demand from
+  // engine.partialFlowCircular — the same math DATA2 encodes.
   function renderData2Slice(pickedYr, diamFt, engine, el, fmt){
-    return el("div", { class: "cs-note" },
-      "DATA2 slice near y/d₀ = " + fmt(pickedYr, 3)
-      + " — inline render lands in Task 4.");
+    // Snap to DATA2's 0.01 grid so highlighted row aligns with how a
+    // reviewer would look it up in the xlsx.
+    const snapped = Math.max(0.01, Math.min(0.99, Math.round(pickedYr * 100) / 100));
+    const rows = [];
+    for (let i = -3; i <= 3; i++) {
+      const yr = snapped + i * 0.01;
+      if (yr <= 0 || yr > 1) continue;
+      const g = engine.partialFlowCircular(yr, 1.0);
+      rows.push({ yr, param: g.param, aOverD2: g.areaSf });
+    }
+    const head = el("tr", {}, [
+      el("th", {}, "y/d₀"),
+      el("th", {}, "A·R^(2/3)/d₀^(8/3)"),
+      el("th", {}, "A/d₀²"),
+    ]);
+    const body = rows.map(r => el("tr", {
+      class: Math.abs(r.yr - snapped) < 1e-9 ? "cs-row-picked" : ""
+    }, [
+      el("td", {}, fmt(r.yr, 2)),
+      el("td", {}, fmt(r.param, 4)),
+      el("td", {}, fmt(r.aOverD2, 4)),
+    ]));
+    return el("div", { class: "cs-section" }, [
+      el("div", { class: "cs-note" },
+        "DATA2 slice (col A = A·R^(2/3)/d₀^(8/3), col B = y/d₀, " +
+        "col C = A/d₀²). Values computed from the exact closed form; " +
+        "matches the xlsx DATA2 table to 2×10⁻³."),
+      el("table", { class: "cs-table", "data-data2-slice": "" },
+        [head].concat(body)),
+    ]);
   }
 
   function renderExamplesView(engine, el, fmt){
