@@ -189,7 +189,10 @@ the calculator dev HTML; `renderPartialFlowBlock` in the visualizer dev HTML; th
 `STORM DRAIN COMPS` with `DATA2` as the lookup table.
 
 Live worked examples of this derivation, across all shape × barrel combinations plus a two-inflow
-junction (controlling-angle k_Ah + Hb), are in the Visualizer's **Examples** view.
+junction (controlling-angle k_Ah + Hb), are in the Visualizer's **Examples** view. The full
+underlying lookup tables (DATA2, HEC-22 Table 9.4, TABLE46 / HDS-5 Chart 24 proxy) plus hyperlinks
+to the public source documents live in the Calculator's formulas-reference **section 11** and the
+Visualizer's **References** view.
 
 ---
 

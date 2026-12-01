@@ -736,6 +736,23 @@ Cleared on 2026-11-30:
   single-file-built preference). 17 new tests. Spec:
   `docs/superpowers/specs/2026-11-30-visualizer-examples-view-design.md`.
   Plan: `docs/superpowers/plans/2026-11-30-visualizer-examples-view.md`.
+- **References & Lookup Tables added to both apps (2026-12-01).**
+  Calculator formulas-reference gains **section 11** rendering four
+  sub-blocks: external-doc table with hyperlinks (FHWA HEC-22, HDS-5,
+  MDSHA, MCDOT, PG County), full 100-row DATA2 inside a collapsible
+  `<details>`, the 5-knot HEC-22 Table 9.4, and the TABLE46 proxy
+  for HDS-5 Chart 24. Visualizer gains a fourth top-level view
+  **"References"** rendering the same material. 8 new tests
+  (6 visualizer + 2 calculator). All numbers engine-sourced. Spec:
+  `docs/superpowers/specs/2026-12-01-references-tables-design.md`.
+- **bburg → g-town rename (2026-12-01).** Active-code rename
+  anonymizing the project name: visualizer SAMPLES entry +
+  label + sourceApp; `calc-engine.js` intensity-data attribution
+  comments; `tests/generate-bburg-import.mjs` → `tests/generate-gtown-import.mjs`
+  (contents updated, including 'Bladensburg SD-1' → 'g-town SD-1');
+  `tests/run-tests.mjs` attribution comment. Historical plan/spec
+  docs and the orphan `drainage-calculator/bburg_template_builder/`
+  Python package left as-is. Commit `bd80df7`.
 
 Still open:
 
