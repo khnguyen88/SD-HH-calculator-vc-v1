@@ -97,12 +97,13 @@
 <div id="warningBanner" role="status" style="display:none; padding:6px 12px; background:#ffd60a; color:#1a1a1a; font-size:12px; font-family:var(--mono); border-bottom:1px solid #d4a800;"></div>
 <div class="viewframe">
   <div class="tools">
-    <span id="viewToggle" class="seg" role="group" aria-label="View"><button type="button" id="viewSegIso" class="seg-btn active">ISO</button><button type="button" id="viewSegProfile" class="seg-btn">profile</button><button type="button" id="viewSegExamples" class="seg-btn">Examples</button></span>
+    <span id="viewToggle" class="seg" role="group" aria-label="View"><button type="button" id="viewSegIso" class="seg-btn active">ISO</button><button type="button" id="viewSegProfile" class="seg-btn">profile</button><button type="button" id="viewSegExamples" class="seg-btn">Examples</button><button type="button" id="viewSegReferences" class="seg-btn">References</button></span>
     <span id="tr55Toggle" style="margin-left: 16px; cursor:pointer; display:none;">[TR-55 | off]</span>
     <span style="margin-left: 16px">cursor: <span id="cursorLabel" class="num">(none)</span></span>
   </div>
   <svg id="viewSvg" preserveAspectRatio="xMidYMid meet"></svg>
   <div id="examplesHost" style="display:none; padding: 16px 20px; overflow: auto; height: 100%;"></div>
+  <div id="referencesHost" style="display:none; padding: 16px 20px; overflow: auto; height: 100%;"></div>
 </div>
 <div class="ledger" id="ledger"></div>
 </div>
@@ -1710,18 +1711,31 @@
   function renderActiveView() {
     const svg = document.getElementById("viewSvg");
     const examplesHost = document.getElementById("examplesHost");
+    const referencesHost = document.getElementById("referencesHost");
+    const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
     if (state.ui.view === "examples") {
       if (svg) svg.style.display = "none";
+      if (referencesHost) referencesHost.style.display = "none";
       if (examplesHost) {
         examplesHost.style.display = "";
         examplesHost.innerHTML = "";
-        const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
         const node = window.__examplesRenderer.renderExamplesView(
           window.__calcEngine, el, fmt);
         examplesHost.appendChild(node);
       }
+    } else if (state.ui.view === "references") {
+      if (svg) svg.style.display = "none";
+      if (examplesHost) examplesHost.style.display = "none";
+      if (referencesHost) {
+        referencesHost.style.display = "";
+        referencesHost.innerHTML = "";
+        const node = window.__referencesRenderer.renderReferencesView(
+          window.__calcEngine, el, fmt);
+        referencesHost.appendChild(node);
+      }
     } else {
       if (examplesHost) examplesHost.style.display = "none";
+      if (referencesHost) referencesHost.style.display = "none";
       if (svg) svg.style.display = "";
       if (!svg) return;
       if (state.ui.view === "iso") {
@@ -1741,9 +1755,11 @@
     const segIso = document.getElementById("viewSegIso");
     const segProfile = document.getElementById("viewSegProfile");
     const segExamples = document.getElementById("viewSegExamples");
+    const segReferences = document.getElementById("viewSegReferences");
     if (segIso) segIso.classList.toggle("active", state.ui.view === "iso");
     if (segProfile) segProfile.classList.toggle("active", state.ui.view === "profile");
     if (segExamples) segExamples.classList.toggle("active", state.ui.view === "examples");
+    if (segReferences) segReferences.classList.toggle("active", state.ui.view === "references");
   }
 
   function toggleView() {
@@ -3163,6 +3179,8 @@
   if (segIso) segIso.addEventListener("click", () => setView("iso"));
   if (segProfile) segProfile.addEventListener("click", () => setView("profile"));
   if (segExamples) segExamples.addEventListener("click", () => setView("examples"));
+  const segReferences = document.getElementById("viewSegReferences");
+  if (segReferences) segReferences.addEventListener("click", () => setView("references"));
   const tr55Label = document.getElementById("tr55Toggle");
   if (tr55Label) tr55Label.addEventListener("click", () => toggleTr55());
   document.getElementById("fileInput").addEventListener("change", async (ev) => {
