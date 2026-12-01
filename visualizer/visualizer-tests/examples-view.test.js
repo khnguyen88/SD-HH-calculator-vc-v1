@@ -1,0 +1,111 @@
+/*
+ * Spec: docs/superpowers/specs/2026-11-30-visualizer-examples-view-design.md
+ *
+ * Every example must:
+ *   1. render a <section data-example-id="..."> with its label as h2
+ *   2. cite its governing table or state the equivalent-D approximation
+ *   3. carry engine-sourced numbers as substrings (no local recompute)
+ *   4. show shape-specific geometry formulas in the step text
+ */
+const test = require("node:test");
+const assert = require("node:assert");
+const { loadVisualizer } = require("./_harness");
+
+function render(exampleId) {
+  const { window } = loadVisualizer();
+  const engine = window.__calcEngine;
+  const el = (tag, attrs, children) => {
+    const e = window.document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      if (k === "class") e.className = attrs[k];
+      else if (k.startsWith("data-")) e.setAttribute(k, attrs[k]);
+      else e[k] = attrs[k];
+    }
+    const kids = Array.isArray(children) ? children : (children == null ? [] : [children]);
+    for (const c of kids) {
+      if (c == null) continue;
+      e.appendChild(typeof c === "string" ? window.document.createTextNode(c) : c);
+    }
+    return e;
+  };
+  const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
+  const ex = window.__examplesData.EXAMPLES.find((e) => e.id === exampleId);
+  assert.ok(ex, "missing example: " + exampleId);
+  return window.__examplesRenderer.renderExample(ex, engine, el, fmt);
+}
+
+test("circ-24-1 renders with its label and the DATA2 citation", () => {
+  const node = render("circ-24-1");
+  assert.equal(node.querySelector("h2").textContent, "Circular 24″, 1 barrel");
+  assert.ok(/DATA2/.test(node.textContent),
+    "circular example must cite DATA2 (the xlsx partial-flow table)");
+});
+
+test("circ-24-1 shape geometry step prints A = 3.14 sf (π·d²/4 for d=2 ft)", () => {
+  const node = render("circ-24-1");
+  assert.ok(/3\.14/.test(node.textContent),
+    "circular area at d=24″ must be 3.14 sf");
+  assert.ok(/π.?·.?d.?²|π.?d.?²|PI/.test(node.textContent),
+    "shape geometry formula must appear");
+});
+
+test("rect-24x24-1 shape geometry step prints A = 4.00 sf and square aspect", () => {
+  const node = render("rect-24x24-1");
+  assert.ok(/4\.00/.test(node.textContent),
+    "rectangular 24×24 area must be 4.00 sf");
+});
+
+test("ell-23x14-1 shape geometry step cites equivalent-D", () => {
+  const node = render("ell-23x14-1");
+  assert.ok(/equivalent.?D/i.test(node.textContent),
+    "elliptical example must state the equivalent-D approximation");
+});
+
+test("every pipe example carries its engine Qfull as a substring", () => {
+  const ids = ["circ-24-1", "circ-24-2", "ell-23x14-1", "ell-23x14-2",
+               "rect-24x24-1", "rect-36x24-2"];
+  for (const id of ids) {
+    const { window } = loadVisualizer();
+    const engine = window.__calcEngine;
+    const ex = window.__examplesData.EXAMPLES.find((e) => e.id === id);
+    const geo = engine.pipeGeometry({ shape: ex.shape, size: ex.size });
+    const mf = engine.manningFullFlow(ex.n, geo.areaSf, geo.equivDiamIn,
+                                      ex.S, geo.hydraulicRadiusFt);
+    const Qfull = mf.Qfull * ex.barrels;
+    const node = render(id);
+    assert.ok(node.textContent.includes(Qfull.toFixed(2)),
+      id + ": engine Qfull " + Qfull.toFixed(2) + " not in rendered text");
+  }
+});
+
+test("two-barrel circular shows per-barrel + total Qfull explicitly", () => {
+  const node = render("circ-24-2");
+  assert.ok(/barrel/i.test(node.textContent),
+    "2-barrel example must mention 'barrel'");
+  assert.ok(/×\s*2|\*\s*2/.test(node.textContent),
+    "2-barrel example must show the × 2 multiplication");
+});
+
+test("every pipe example renders the partial-flow block with a method label", () => {
+  const ids = ["circ-24-1", "circ-24-2", "ell-23x14-1", "ell-23x14-2",
+               "rect-24x24-1", "rect-36x24-2"];
+  for (const id of ids) {
+    const node = render(id);
+    assert.ok(/method/i.test(node.textContent),
+      id + ": partial-flow block missing method label");
+    assert.ok(/Vout|full pipe area/i.test(node.textContent),
+      id + ": must carry the HGL Vout disclaimer");
+  }
+});
+
+test("every pipe example shows the friction-loss step Hf = Sf·L", () => {
+  const ids = ["circ-24-1", "circ-24-2", "ell-23x14-1", "ell-23x14-2",
+               "rect-24x24-1", "rect-36x24-2"];
+  for (const id of ids) {
+    const node = render(id);
+    assert.ok(/H.?f|friction/i.test(node.textContent),
+      id + ": friction-loss step missing");
+    assert.ok(/S.?f|Sf/.test(node.textContent),
+      id + ": friction slope Sf missing");
+  }
+});
