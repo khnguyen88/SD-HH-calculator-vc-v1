@@ -41,6 +41,19 @@ if (!calcEngineRe.test(out)) {
 }
 out = out.replace(calcEngineRe, () => '<script>\n' + calcEngineSrc + '\n</script>');
 
+// Spec 2026-12-01 xlsx-export-parity: inline the shared writer module so
+// window.__xlsxWriter is available before the calculator's shim code runs.
+const xlsxWriterSrc = fs.readFileSync(
+  path.join(__dirname, 'lib', 'xlsx-writer.js'), 'utf8'
+);
+const xlsxWriterRe =
+  /<!--\s*XLSX_WRITER_PLACEHOLDER\s*-->[\s\S]*?<script src="lib\/xlsx-writer\.js"><\/script>/;
+if (!xlsxWriterRe.test(out)) {
+  console.error('ERROR: XLSX_WRITER_PLACEHOLDER marker not found in dev file');
+  process.exit(1);
+}
+out = out.replace(xlsxWriterRe, () => '<script>\n' + xlsxWriterSrc + '\n</script>');
+
 // Spec 3: Embed the golden template bytes as base64 so buildSimpleWorkbook
 // and buildRobustWorkbook can load it as a styled base. ~335 KB increase.
 const goldenBytes = fs.readFileSync(
