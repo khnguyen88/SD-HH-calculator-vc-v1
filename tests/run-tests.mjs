@@ -79,7 +79,7 @@ test("lookupIntensity: NOAA Montgomery 10yr at Tc=5", () => {
 });
 
 // ==================== Oracle row I-1 (workbook formula chain) ====================
-// From bburg-p-c.xlsx "Inlet Spacing_10-yr" row 13, with column meanings confirmed
+// From g-town-p-c.xlsx "Inlet Spacing_10-yr" row 13, with column meanings confirmed
 // from the live-formula 2-yr sheet: GRADE col = longitudinal S, XSLOPE col = Sx.
 // (The design spec's oracle table had S/Sx swapped.)
 // I-1 actual inputs: grate L=5, S=0.010 (grade), Sx=0.044 (cross), Q=0.8788,

@@ -560,7 +560,7 @@
 
   // --- HGL derivation (task-13) ---
 
-  // One pipe step per bburg reference_calcs.hgl_walk_step and spec §4.2:
+  // One pipe step per g-town reference_calcs.hgl_walk_step and spec §4.2:
   //   both methods: HGL_dn = max(EGL_dn - V^2/(2g), Crown_dn)
   //   hec22:        HGL_up = HGL_dn + Hf
   //   legacy:       HGL_up = max(HGL_dn + Hf, Crown_up)
@@ -891,11 +891,11 @@
         ]
       }
     },
-    "bburg-simplified": {
-      label: "bburg legacy (simplified)",
+    "gtown-simplified": {
+      label: "g-town legacy (simplified)",
       data: {
         schemaVersion: 1,
-        sourceApp: "bburg-p-c-legacy (simplified)",
+        sourceApp: "g-town-p-c-legacy (simplified)",
         structures: [
           { id: "CULVERT", type: "outfall", rim: null, startElev: 67, crown: null },
           { id: "MH-1", type: "manhole", rim: 70.5, startElev: null, crown: 69.35 },

@@ -120,7 +120,7 @@
     ],
   };
 
-  // MDSHA (SHA Intensity sheet, bburg-p-c.xlsx). Intensities in/hr.
+  // MDSHA (SHA Intensity sheet, g-town-p-c.xlsx). Intensities in/hr.
   // Clamp below Tc=5 → use 5-min value; clamp above last breakpoint → use last value.
   const MDSHA_INTENSITY = {
     "2yr":  [[5, 5.016], [10, 4.788], [15, 3.364]],
@@ -128,7 +128,7 @@
     "25yr": [[5, 7.572], [10, 6.000], [15, 5.080], [30, 3.780]],
   };
 
-  // MoCo (Intensity sheet, bburg-p-c.xlsx). 2YR/5YR/10YR; no 25-yr column.
+  // MoCo (Intensity sheet, g-town-p-c.xlsx). 2YR/5YR/10YR; no 25-yr column.
   const MOCO_INTENSITY = {
     "2yr":  [[5, 5.52], [10, 4.28], [15, 3.54], [20, 3.04], [30, 2.40], [60, 1.52]],
     "5yr":  [[5, 6.39], [10, 5.16], [15, 4.36], [20, 3.78], [30, 3.02], [60, 1.93]],

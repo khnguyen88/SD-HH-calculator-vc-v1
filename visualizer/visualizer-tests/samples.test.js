@@ -10,9 +10,9 @@ test("SAMPLES registry defines both samples", () => {
   const viz = loadVisualizer();
   const samples = viz.window.SAMPLES;
   assert.ok(samples, "window.SAMPLES must be exposed for tests");
-  assert.deepStrictEqual(Object.keys(samples).sort(), ["bburg-simplified", "calculator-demo"]);
+  assert.deepStrictEqual(Object.keys(samples).sort(), ["calculator-demo", "gtown-simplified"]);
   assert.strictEqual(samples["calculator-demo"].label, "Calculator demo project");
-  assert.strictEqual(samples["bburg-simplified"].label, "bburg legacy (simplified)");
+  assert.strictEqual(samples["gtown-simplified"].label, "g-town legacy (simplified)");
   viz.dom.window.close();
 });
 
@@ -44,9 +44,9 @@ test("loadSample applies the calculator demo through the shared import path", ()
   viz.dom.window.close();
 });
 
-test("loadSample applies the bburg sample with hec22 (Spec 6: legacy removed)", () => {
+test("loadSample applies the g-town sample with hec22 (Spec 6: legacy removed)", () => {
   const viz = loadVisualizer();
-  viz.fn("loadSample")("bburg-simplified");
+  viz.fn("loadSample")("gtown-simplified");
   const imp = viz.window.state.imported;
   assert.strictEqual(imp.structures.length, 3);
   assert.strictEqual(imp.pipes.length, 2);
@@ -69,7 +69,7 @@ test("topbar renders the sample select and the import hint", () => {
   assert.deepStrictEqual(opts, [
     { value: "", text: "Sample ▾" },
     { value: "calculator-demo", text: "Calculator demo project" },
-    { value: "bburg-simplified", text: "bburg legacy (simplified)" }
+    { value: "gtown-simplified", text: "g-town legacy (simplified)" }
   ]);
   const hint = viz.document.getElementById("importHint");
   assert.ok(hint, "importHint must exist");

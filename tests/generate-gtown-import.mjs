@@ -1,9 +1,9 @@
 /**
- * Generate a calculator-compatible Excel import file for the Bladensburg SD-1 sample project.
+ * Generate a calculator-compatible Excel import file for the g-town SD-1 sample project.
  * Uses the calculator's own buildWorkbook() so the format is guaranteed importable.
  *
- * Run: node tests/generate-bburg-import.mjs
- * Output: docs/bburg-sd1-import.xlsx
+ * Run: node tests/generate-gtown-import.mjs
+ * Output: docs/gtown-sd1-import.xlsx
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
@@ -153,9 +153,9 @@ state.projectInfo = {
 const wb = sdc.buildWorkbook();
 const XLSX = window.XLSX;
 const buf = XLSX.write(wb, { bookType: "xlsx", type: "buffer", bookSST: true });
-writeFileSync(new URL("../docs/bburg-sd1-import.xlsx", import.meta.url), buf);
+writeFileSync(new URL("../docs/gtown-sd1-import.xlsx", import.meta.url), buf);
 
-console.log("✓ Wrote docs/bburg-sd1-import.xlsx");
+console.log("✓ Wrote docs/gtown-sd1-import.xlsx");
 console.log("\n--- Pipe sizing results (design Q vs capacity) ---");
 console.log("System A: I-3 → MH-3 → MH-2 → I-2 ← I-1 → MH-1 ← EX-I-2 → EX-I-1 → CULVERT-A ← I-7");
 console.log("System B: I-6 → I-5 → I-4 → CULVERT-B");
