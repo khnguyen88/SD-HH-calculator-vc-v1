@@ -461,7 +461,7 @@ def add_u7_small_area_tc_lookup(wb):
 EQ_SHEET = "EQUATIONS + INSTRUCTIONS"
 EQ_TOGGLES_HEADER = "--- Design-Rule Toggles (Config sheet) ---"
 EQ_CITATIONS_HEADER = "--- Citation refresh (Spec 1 U1-U7) ---"
-EQ_BLOCK_HEIGHT = 36  # Number of rows our block occupies (conservative upper bound)
+EQ_BLOCK_HEIGHT = 54  # Number of rows our block occupies (conservative upper bound)
 
 
 def _eq_find_row(ws, needle, col=1):
@@ -527,6 +527,24 @@ def annotate_equations_sheet(wb):
     write(31, 1, "  C-21 (≤ 45° pipe-to-flat-wall), H-6 (last reach to outfall ≤ 1%),")
     write(32, 1, "  L-4 (channel armoring v > 5 fps cut / 4 fps fill),")
     write(33, 1, "  I-2 (HGL ≤ Rim − 1 ft; the crown-ceiling toggle disclosure).")
+
+    # Spec 7c: partial-flow derivation. Names headers, not column letters —
+    # letters shifted once already (Spec 7 Path A) and will shift again.
+    # No string starts with '=': annotate_equations_sheet would store that
+    # as a formula.
+    write(36, 1, "PARTIAL FLOW DEPTH IN PIPES", bold=True)
+    write(37, 1, "Q_full = (1.486/n) * A * R^(2/3) * S^(1/2)")
+    write(38, 1, "Rearranged:  A*R^(2/3)/Do^(8/3)  =  Q*n / (1.486 * SQRT(S) * Do^(8/3))")
+    write(39, 1, "The left side depends only on y/Do, so the right side determines the depth.")
+    write(40, 1, "Lookup: DATA2 col A = A*R^(2/3)/Do^(8/3), col B = y/Do, col C = A/Do^2.")
+    write(41, 1, "Recover:  y = (y/Do)*Do,   A = (A/Do^2)*Do^2,   V = Q/A,   hv = V^2/(2g).")
+    write(42, 1, "Reported on STORM DRAIN COMPS under the headers:")
+    write(43, 1, "  N, S, Q, 'D (in)', 'AR2/3 / Do8/3', 'Y/D0', 'Y', 'A/DO2', 'A', 'V'.")
+    write(44, 1, "This sheet's parameter column uses 1.49; the calculator and visualizer use")
+    write(45, 1, "1.486. The difference moves y/Do by far less than DATA2's own 0.01 grid.")
+    write(46, 1, "NOTE: the HGL sheets do NOT use this velocity. They use Vout = Q / full")
+    write(47, 1, "pipe area, which assumes the pipe runs at or near full depth at the")
+    write(48, 1, "structure. This block is a check on that assumption, not an input to it.")
 
 
 HGL_DATA_ROW_START = 7
@@ -1492,6 +1510,117 @@ def _shift_sdc_sheet_metadata(dst, insert_at=15, shift_by=3):
         raise
 
 
+# ------------------------------------------------------------------
+# Spec 7c Task 7: partial-flow block diagnostic + row-8 labelling.
+# Headers resolve by name, not column letter — letters shifted once
+# (Spec 7 Path A, +3 at O) and will shift again. Hard-coding
+# guarantees a silent repoint the next time a column is inserted.
+# ------------------------------------------------------------------
+
+PARTIAL_FLOW_BLOCK_HEADERS = [
+    "N", "S", "Q", "D", "AR2/3 / Do8/3", "Y/D0", "Y", "A/DO2", "A", "V",
+]
+
+
+def _row8_header_col(ws, name):
+    """Resolve a column by its row-8 header. Accepts the pre-labelling 'D'
+    and the labelled 'D (in)' so the reporter stays idempotent across
+    build invocations."""
+    aliases = {name}
+    if name == "D":
+        aliases.add("D (in)")
+    target = {a.strip().lower() for a in aliases}
+    for c in range(1, ws.max_column + 1):
+        v = ws.cell(row=8, column=c).value
+        if v is not None and str(v).strip().lower() in target:
+            return c
+    raise KeyError(f"no row-8 header named {name!r} on {ws.title}")
+
+
+def partial_flow_block_report(wb):
+    """Describe the partial-flow block on STORM DRAIN COMPS without modifying it.
+
+    The block (headers N, S, Q, D, AR2/3 / Do8/3, Y/D0, Y, A/DO2, A, V) was
+    already fully computed before Spec 7c, with DATA2 carrying 178 live VLOOKUPs.
+    This reporter exists so the pytest suite can pin that arrangement down: a
+    future insert_cols call that repoints or truncates the chain will change
+    these numbers and fail the guard tests, rather than silently producing
+    wrong depths.
+    """
+    import openpyxl.utils as u
+
+    ws = wb["STORM DRAIN COMPS"]
+    columns = {}
+    for name in PARTIAL_FLOW_BLOCK_HEADERS:
+        c = _row8_header_col(ws, name)
+        formula_rows = sum(
+            1
+            for r in range(PIPE_DATA_ROW_START, PIPE_DATA_ROW_END + 1)
+            if isinstance(ws.cell(row=r, column=c).value, str)
+            and ws.cell(row=r, column=c).value.startswith("=")
+        )
+        # Report under the LABELLED name so callers index with "D (in)" too.
+        reported_name = ws.cell(row=8, column=c).value
+        columns[reported_name] = {
+            "letter": u.get_column_letter(c),
+            "index": c,
+            "formula_rows": formula_rows,
+            "first_formula": ws.cell(row=PIPE_DATA_ROW_START, column=c).value,
+        }
+        # Also index by the canonical name so look-ups don't need to know
+        # whether labelling has run yet.
+        if reported_name != name:
+            columns[name] = columns[reported_name]
+
+    data2_refs = 0
+    for sn in wb.sheetnames:
+        if sn == "DATA2":
+            continue
+        for row in wb[sn].iter_rows():
+            for cell in row:
+                if isinstance(cell.value, str) and "DATA2" in cell.value:
+                    data2_refs += 1
+
+    return {
+        "sheet": "STORM DRAIN COMPS",
+        "columns": columns,
+        "data2_refs": data2_refs,
+        "spare_columns": [
+            u.get_column_letter(c)
+            for c in range(
+                columns["N"]["index"], columns["V"]["index"] + 1
+            )
+            if ws.cell(row=8, column=c).value is None
+        ],
+    }
+
+
+def label_partial_flow_block(wb):
+    """Spec 7c: clarify two row-8 headers in the partial-flow block.
+
+    'D' is in inches (BB, BD and BF all divide it by 12 at the point of use)
+    but the header carried no unit, which invites a reviewer to read it as
+    feet. The spare column between 'D' and the parameter had no header at all.
+
+    Row 8 only. This function must never touch a data row — the derivation
+    formulas below row 8 already exist and are correct.
+    """
+    if "STORM DRAIN COMPS" not in wb.sheetnames:
+        return wb
+    ws = wb["STORM DRAIN COMPS"]
+
+    d_col = _row8_header_col(ws, "D")
+    if ws.cell(row=8, column=d_col).value == "D":
+        ws.cell(row=8, column=d_col).value = "D (in)"
+
+    # The spare column sits between D and the parameter column.
+    param_col = _row8_header_col(ws, "AR2/3 / Do8/3")
+    for c in range(d_col + 1, param_col):
+        if ws.cell(row=8, column=c).value is None:
+            ws.cell(row=8, column=c).value = "(spare)"
+    return wb
+
+
 def main(src, dst):
     wb = openpyxl.load_workbook(src, data_only=False)
     add_config_sheet(wb)
@@ -1511,6 +1640,7 @@ def main(src, dst):
     add_pipe_shape_columns(wb)
     add_data3_sheet(wb)        # <-- Spec 7b Slice A
     repair_table_column_definitions(wb)  # <-- must run after any insert_cols
+    label_partial_flow_block(wb)  # <-- Spec 7c Task 7: row-8 labels only
     enable_iterative_calculation(wb)
     wb.save(dst)
     # Post-save: fix sheet3 metadata that openpyxl.insert_cols left stale.
