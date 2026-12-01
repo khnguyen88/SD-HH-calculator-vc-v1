@@ -36,6 +36,31 @@ function loadVisualizer(extraHeadScripts, opts) {
     () => "<script>\n" + calcEngineSrc + "\n</script>"
   );
 
+  // 2026-12-01: golden-template B64 + xlsx-writer + xlsx-export-adapter.
+  const goldenBytes = fs.readFileSync(
+    path.join(__dirname, "..", "..", "docs", "template_golden.xlsx")
+  );
+  const goldenB64 = goldenBytes.toString("base64");
+  html = html.replace(
+    /<script>window\.__TEMPLATE_GOLDEN_B64\s*=\s*"[^"]*";<\/script>/,
+    () => '<script>window.__TEMPLATE_GOLDEN_B64 = "' + goldenB64 + '";</script>'
+  );
+
+  const XLSX_WRITER_PATH = path.join(__dirname, "..", "..",
+    "drainage-calculator", "lib", "xlsx-writer.js");
+  const xlsxWriterSrc = fs.readFileSync(XLSX_WRITER_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\.\/drainage-calculator\/lib\/xlsx-writer\.js"><\/script>/,
+    () => "<script>\n" + xlsxWriterSrc + "\n</script>"
+  );
+
+  const XLSX_ADAPTER_PATH = path.join(__dirname, "..", "lib", "xlsx-export-adapter.js");
+  const xlsxAdapterSrc = fs.readFileSync(XLSX_ADAPTER_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\/lib\/xlsx-export-adapter\.js"><\/script>/,
+    () => "<script>\n" + xlsxAdapterSrc + "\n</script>"
+  );
+
   // 2026-11-30: examples-data + examples-renderer. Same eager-inline
   // reason as the modules above — jsdom cannot fetch relative src.
   const examplesDataSrc = fs.readFileSync(EXAMPLES_DATA_PATH, "utf8");

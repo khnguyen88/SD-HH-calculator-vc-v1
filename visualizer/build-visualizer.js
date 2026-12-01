@@ -69,6 +69,46 @@ function build() {
         + "\n/* ==== end calc-engine ==== */\n</script>"
   );
 
+  // Spec 2026-12-01 xlsx-export-parity: embed the golden template
+  // bytes + inline the shared xlsx-writer + inline the visualizer-side
+  // adapter. The visualizer now has the same writer API the calculator
+  // uses, so a project can be exported from either app.
+  const goldenBytes = fs.readFileSync(
+    path.join(ROOT, "..", "docs", "template_golden.xlsx")
+  );
+  const goldenB64 = goldenBytes.toString("base64");
+  const goldenRe = /<!--\s*TEMPLATE_GOLDEN_B64_PLACEHOLDER\s*-->\s*<script>window\.__TEMPLATE_GOLDEN_B64\s*=\s*"[^"]*";<\/script>/;
+  if (!goldenRe.test(out)) {
+    throw new Error("TEMPLATE_GOLDEN_B64_PLACEHOLDER marker not found in visualizer dev HTML");
+  }
+  out = out.replace(goldenRe,
+    () => '<script>window.__TEMPLATE_GOLDEN_B64 = "' + goldenB64 + '";</script>');
+
+  const xlsxWriterSrc = fs.readFileSync(
+    path.join(ROOT, "..", "drainage-calculator", "lib", "xlsx-writer.js"),
+    "utf8"
+  );
+  const xlsxWriterRe = /<!--\s*XLSX_WRITER_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\.\/drainage-calculator\/lib\/xlsx-writer\.js"><\/script>/;
+  if (!xlsxWriterRe.test(out)) {
+    throw new Error("XLSX_WRITER_PLACEHOLDER marker not found in visualizer dev HTML");
+  }
+  out = out.replace(xlsxWriterRe,
+    () => "<script>\n/* ==== xlsx-writer (inlined by build-visualizer.js) ==== */\n"
+        + xlsxWriterSrc
+        + "\n/* ==== end xlsx-writer ==== */\n</script>");
+
+  const xlsxAdapterSrc = fs.readFileSync(
+    path.join(ROOT, "lib", "xlsx-export-adapter.js"), "utf8"
+  );
+  const xlsxAdapterRe = /<!--\s*XLSX_EXPORT_ADAPTER_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\/lib\/xlsx-export-adapter\.js"><\/script>/;
+  if (!xlsxAdapterRe.test(out)) {
+    throw new Error("XLSX_EXPORT_ADAPTER_PLACEHOLDER marker not found in visualizer dev HTML");
+  }
+  out = out.replace(xlsxAdapterRe,
+    () => "<script>\n/* ==== xlsx-export-adapter (inlined by build-visualizer.js) ==== */\n"
+        + xlsxAdapterSrc
+        + "\n/* ==== end xlsx-export-adapter ==== */\n</script>");
+
   // Spec: 2026-11-30 Visualizer Examples view. Inline both lib modules
   // after calc-engine so the renderer can read window.__calcEngine.
   const examplesDataSrc = fs.readFileSync(EXAMPLES_DATA, "utf8");
