@@ -745,6 +745,19 @@ Cleared on 2026-11-30:
   **"References"** rendering the same material. 8 new tests
   (6 visualizer + 2 calculator). All numbers engine-sourced. Spec:
   `docs/superpowers/specs/2026-12-01-references-tables-design.md`.
+- **Chain C landed (2026-12-01): xlsx export parity.** Extracted
+  `buildRobustWorkbook` / `buildSimpleWorkbook` from the calculator
+  dev HTML into `drainage-calculator/lib/xlsx-writer.js` (zero-
+  behavior-change; calculator's 149 tests unchanged). Visualizer
+  gains an **⤓ Export .xlsx** toolbar button; new
+  `visualizer/lib/xlsx-export-adapter.js` normalizes
+  `state.imported` into the writer's expected shape. Golden template
+  bytes now embedded by the visualizer build via the same
+  `TEMPLATE_GOLDEN_B64_PLACEHOLDER` pattern. 10 new tests pin three
+  round-trip paths (calc export→reader, viz export→reader, golden→
+  both apps). tests/ 149→151, visualizer-tests/ 160→168. Spec:
+  `docs/superpowers/specs/2026-12-01-xlsx-export-parity-design.md`.
+  Plan: `docs/superpowers/plans/2026-12-01-xlsx-export-parity.md`.
 - **bburg → g-town rename (2026-12-01).** Active-code rename
   anonymizing the project name: visualizer SAMPLES entry +
   label + sourceApp; `calc-engine.js` intensity-data attribution
