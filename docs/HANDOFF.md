@@ -5,8 +5,16 @@ Last updated: 2026-12-01. The 2026-11-30/12-01 session landed Chain C
 rename, and closed the dirty-file root causes; see
 `docs/SESSION-MEMO-2026-12-01.md`. The 2026-12-01 follow-up re-sourced the
 three soft QA/QC citation thresholds (HYD-001/002/011 — see the resolved
-correction below). `main` is in sync with `origin/main` (verified
-2026-12-01). Earlier context: the 2026-11-30 second pass patched
+correction below). 2026-12-01 (later): the templates were renamed —
+`docs/template_golden.xlsx` → `docs/template_advanced.xlsx` (complex pipe
+shapes; the build_golden.py output) and `docs/template_wip_new.xlsx` →
+`docs/template_basic.xlsx` (simple circular pipes; the build_golden.py
+source). All code/test/doc references swept; historical archive snapshots
+(`*_pre-repair.xlsx`, `*_temp.xlsx`) and dated superpowers specs/plans keep
+their original names. Internal `__TEMPLATE_GOLDEN_B64` identifiers are
+unchanged by design. `main` is **7 commits ahead of `origin/main`**
+(f27dd0b..b8da039: HGL(25YEAR) guards, future-fn normalization, WIP pin,
+fixture regen, plus the rename commit) — not yet pushed. Earlier context: the 2026-11-30 second pass patched
 several regressions and pre-existing template bugs surfaced by
 Spec 7b Path A column insertion — commits
 `d33d946` (sheet3 metadata shifter + materialization fixes),
@@ -24,7 +32,7 @@ The prior session declared Spec 7b "complete" based on code structure,
 automated tests, and characterization baseline preservation. **That
 completion criterion did not include end-to-end verification that the
 template computes correct values in Excel.** A row-10 audit of
-`template_golden.xlsx` revealed:
+`template_advanced.xlsx` revealed:
 
 - **Pre-existing WIP bugs surfaced by the shift:** X (Q/A velocity),
   AM (PIPE HIGH INVERT), AW (Manning n), AX (slope) use structured
@@ -42,7 +50,7 @@ template computes correct values in Excel.** A row-10 audit of
 - **K10 `#NAME?` chain — resolved in `5776e04`.** K-column rewritten
   from the broken `XLOOKUP + IF-mask + array-add return` to
   `MAX(E, IFERROR(INDEX($K+$AA, MATCH(A, $B, 0)), E))` in
-  `build_golden.py`. End-to-end verified on `template_golden.xlsx`:
+  `build_golden.py`. End-to-end verified on `template_advanced.xlsx`:
   `K10 = 10`, and the `L10 / M10 / X10 / AY10` cascade is cleared.
 - **Spec 7b correction 4 was only partially honored:** the plan said BJ
   (R per barrel) must compute R = A/P from true shape geometry rather
@@ -92,7 +100,7 @@ unpushed:
 | 5 | `b4f90f7` | `Config!J3:O20` method-comparison block. 10 elliptical + 4 rectangular rows; L/M columns are Python-computed depth constants; N is `=L-M`; M is blank for rectangular (invalid combination). Self-contained on Config — no cross-sheet deps. 5 pytest cases. |
 | Slice C plan | `d1626db` | Executable plan for Tasks 6 and 7. |
 | 6 + 7 | `8074c59` | `pipeGeometry` gains a rectangular branch (`area = W*H/144`, `R = A/P` with `P = 2(W+H)/12 ft`, `equivDiamIn = 2WH/(W+H)` for display). All three shapes now expose `hydraulicRadiusFt`. `manningFullFlow` accepts an optional 5th parameter `R` (backward-compatible). `calcPipeRow` multiplies `Qfull` by `row.barrelCount` with default 1. Characterization baseline unchanged (`68fc63b`). 9 new tests in `tests/engine-rect-geometry.test.mjs`. |
-| | `ea77ce9` | Regenerated `template_golden.xlsx` + `qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx` to pick up Slices A-C. |
+| | `ea77ce9` | Regenerated `template_advanced.xlsx` + `qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx` to pick up Slices A-C. |
 
 **Spec 8b implementation history** (preserved on `main` as merged commits
 of `feature/spec8b-qaqc-checker` — all 21 pre-merge commits plus the
@@ -208,7 +216,7 @@ If you read the plan next, treat these as authoritative over the plan text.
   is the single source of truth.
 - **Task 15 — the committed golden template is not clean.** On the
   currently-committed
-  `docs/template-backups/2026-11-28-pre-path-A-migration/template_golden.xlsx`,
+  `docs/template-backups/2026-11-28-pre-path-A-migration/template_advanced.xlsx`,
   the checker fires **GEO-007** (two pipes with blank To columns) and
   **GEO-010** (two terminal nodes, MH-3 and CULVERT) as `fail`. The
   integration test asserts this baseline frozen rather than weakening the
@@ -473,7 +481,7 @@ cd qa-qc-checker/qaqc-tests && npm test       # => 104 pass / 0 fail
 cd docs/template-analysis && python -m pytest  # => 128 passed / 5 skipped
 
 # After running the Python + Node suites, the working tree stays clean:
-git status --porcelain docs/template-analysis/pass_a.json docs/template_wip_new.xlsx
+git status --porcelain docs/template-analysis/pass_a.json docs/template_basic.xlsx
 # must be empty
 git status --porcelain qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx
 # must be empty
@@ -481,7 +489,7 @@ git status --porcelain qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xls
 
 The pytest run emits a `WIP SHA drift at session start` warning. That is
 expected and pre-existing: the Spec-1 fixtures rewrite
-`docs/template_wip_new.xlsx` in place during the session. The
+`docs/template_basic.xlsx` in place during the session. The
 session-teardown restore added 2026-11-30 brings WIP back to its
 on-disk-pre-session bytes, so `git status --porcelain` for WIP is empty
 after `pytest` exits.
@@ -528,11 +536,11 @@ so in the commit message. A re-recorded baseline is a deleted test.
    Fix any hit by **moving the identifier into the engine**, never by adding a
    `window.` prefix.
 4. **The pre-existing pytest `UserWarning` about WIP SHA drift is expected.**
-   It traces to the dirty `docs/template_wip_new.xlsx`, not to your change.
+   It traces to the dirty `docs/template_basic.xlsx`, not to your change.
 
 ### Leave these alone
 
-`docs/template-analysis/pass_a.json`, `docs/template_wip_new.xlsx` and the
+`docs/template-analysis/pass_a.json`, `docs/template_basic.xlsx` and the
 untracked `docs/template_golden_temp.xlsx` have been dirty for several sessions
 and are someone's in-progress work. Never stage, revert or clean them.
 
@@ -674,10 +682,10 @@ Cleared on 2026-11-29:
   commits ahead of `main` before removal (`git log main..HEAD` empty for each),
   and `git branch -d` was used — the safe form, which refuses an unmerged
   branch. The only uncommitted content in any of them was a `.claude/settings.local.json`
-  and the usual 2-byte test drift in `template_wip_new.xlsx`, neither of which
+  and the usual 2-byte test drift in `template_basic.xlsx`, neither of which
   was work.
 - `docs/template_golden_temp.xlsx` is removed. It was byte-identical to the
-  already-committed `docs/template-backups/2026-11-28-pre-path-A-migration/template_golden.xlsx`
+  already-committed `docs/template-backups/2026-11-28-pre-path-A-migration/template_advanced.xlsx`
   and `.../template_golden_path_B.xlsx`, and no source file referenced it. The
   handoff had read "someone's in-progress work" for several sessions; that was
   wrong.
@@ -700,7 +708,7 @@ Cleared on 2026-11-30:
   `extract.py` now emits `source` as a repo-relative POSIX path
   (`docs/template_wip_new_pre-repair.xlsx`). Regression pinned by
   `test_source_is_repo_relative_path`.
-- `docs/template_wip_new.xlsx` is no longer dirty after `pytest`. The
+- `docs/template_basic.xlsx` is no longer dirty after `pytest`. The
   session-start snapshot fixture in `conftest.py` now yields +
   shutil-copies the snapshot back over WIP at session teardown. Spec-1
   contract preserved (repair.py still overwrites during the session).

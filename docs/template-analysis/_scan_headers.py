@@ -6,8 +6,8 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).parent
-TARGETS = [HERE.parent / "template_wip_new.xlsx",
-           HERE.parent / "template_golden.xlsx"]
+TARGETS = [HERE.parent / "template_basic.xlsx",
+           HERE.parent / "template_advanced.xlsx"]
 
 
 def dump_sdc_row8(ws, cols=("R", "S")):

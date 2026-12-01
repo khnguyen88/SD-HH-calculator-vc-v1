@@ -57,7 +57,7 @@ out = out.replace(xlsxWriterRe, () => '<script>\n' + xlsxWriterSrc + '\n</script
 // Spec 3: Embed the golden template bytes as base64 so buildSimpleWorkbook
 // and buildRobustWorkbook can load it as a styled base. ~335 KB increase.
 const goldenBytes = fs.readFileSync(
-  path.join(__dirname, "..", "docs", "template_golden.xlsx")
+  path.join(__dirname, "..", "docs", "template_advanced.xlsx")
 );
 const goldenB64 = goldenBytes.toString("base64");
 out = out.replace(

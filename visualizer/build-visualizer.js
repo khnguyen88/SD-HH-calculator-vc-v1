@@ -74,7 +74,7 @@ function build() {
   // adapter. The visualizer now has the same writer API the calculator
   // uses, so a project can be exported from either app.
   const goldenBytes = fs.readFileSync(
-    path.join(ROOT, "..", "docs", "template_golden.xlsx")
+    path.join(ROOT, "..", "docs", "template_advanced.xlsx")
   );
   const goldenB64 = goldenBytes.toString("base64");
   const goldenRe = /<!--\s*TEMPLATE_GOLDEN_B64_PLACEHOLDER\s*-->\s*<script>window\.__TEMPLATE_GOLDEN_B64\s*=\s*"[^"]*";<\/script>/;

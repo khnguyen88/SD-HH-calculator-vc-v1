@@ -1,6 +1,6 @@
 # Shared pytest fixtures for the template-analysis test suite.
 #
-# Spec-1 context: repair.py INTENTIONALLY overwrites template_wip_new.xlsx
+# Spec-1 context: repair.py INTENTIONALLY overwrites template_basic.xlsx
 # (that's the contract Spec-1 tests verify). That side effect makes the WIP
 # file unsafe to read concurrently.
 #
@@ -22,11 +22,11 @@ import pytest
 HERE = Path(__file__).parent
 REPAIR = HERE / "repair.py"
 BUILD_GOLDEN = HERE / "build_golden.py"
-WIP = HERE.parent / "template_wip_new.xlsx"
+WIP = HERE.parent / "template_basic.xlsx"
 BACKUP = HERE.parent / "template-archive" / "template_wip_new_pre-repair.xlsx"
-GOLDEN = HERE.parent / "template_golden.xlsx"
+GOLDEN = HERE.parent / "template_advanced.xlsx"
 
-# Expected SHA-256 of docs/template_wip_new.xlsx on disk at session start.
+# Expected SHA-256 of docs/template_basic.xlsx on disk at session start.
 # Drift signal only: if the snapshot's SHA differs from this value the
 # session emits a warning and continues. Update this value in the same
 # commit that intentionally changes WIP.
@@ -44,7 +44,7 @@ def _wip_snapshot(tmp_path_factory):
     # output is not byte-stable across runs, which would otherwise
     # leave WIP perpetually dirty).
     snap_dir = tmp_path_factory.mktemp("wip_snap")
-    snap = snap_dir / "template_wip_new.xlsx"
+    snap = snap_dir / "template_basic.xlsx"
     shutil.copy(WIP, snap)
 
     actual = hashlib.sha256(snap.read_bytes()).hexdigest()
@@ -83,7 +83,7 @@ def repaired_wb():
 
 @pytest.fixture(scope="module")
 def golden_built(wip_src, tmp_path_factory):
-    out = tmp_path_factory.mktemp("golden") / "template_golden.xlsx"
+    out = tmp_path_factory.mktemp("golden") / "template_advanced.xlsx"
     subprocess.check_call([sys.executable, str(BUILD_GOLDEN), str(wip_src), str(out)])
     return openpyxl.load_workbook(out, data_only=False)
 

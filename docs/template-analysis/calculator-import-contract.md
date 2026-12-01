@@ -5,9 +5,9 @@
 Specifies how the HTML calculator (and the companion visualizer) read from and
 write to the two xlsx shapes shipped by this project:
 
-- **Latest sample template** — `docs/template_wip_new.xlsx` (Spec-1 repaired
+- **Latest sample template** — `docs/template_basic.xlsx` (Spec-1 repaired
   WIP; 16 sheets; no `Config` sheet).
-- **Golden template** — `docs/template_golden.xlsx` (Spec-2 output; 17 sheets
+- **Golden template** — `docs/template_advanced.xlsx` (Spec-2 output; 17 sheets
   with `Config` last).
 
 Spec 3 is the first consumer of this contract. Spec 2 ships the contract as a
@@ -29,7 +29,7 @@ in `drainage-calculator/lib/xlsx-shape-reader.js`:
 
 Returns one of three values:
 - **`simple`** — STORM DRAIN COMPS present, Outlet Structures absent. Covers
-  both legacy WIP (`template_wip_new.xlsx`) and golden (`template_golden.xlsx`).
+  both legacy WIP (`template_basic.xlsx`) and golden (`template_advanced.xlsx`).
 - **`robust`** — STORM DRAIN COMPS AND Outlet Structures both present.
   Calculator-native export format.
 - **`unknown`** — Neither STORM DRAIN COMPS nor Outlet Structures present.
@@ -161,7 +161,7 @@ The calculator has two write paths, selected via `state.exportShape`:
 
 ### 7.1 Simple writer (`buildSimpleWorkbook`)
 
-Loads the embedded `template_golden.xlsx` bytes as a styled base, writes:
+Loads the embedded `template_advanced.xlsx` bytes as a styled base, writes:
 - `STORM DRAIN COMPS!A, B, N, O, P, Q, R, S, AA, AB, AK` (pipe rows 10+)
 - `STORM DRAIN COMPS!T3` (jurisdiction), `H3` (design storm)
 - `C_FACTOR!B, C, V` (drainage rows 6+)

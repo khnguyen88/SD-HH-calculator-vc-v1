@@ -705,7 +705,7 @@ input[inputmode="decimal"]:disabled{ opacity:0.55; cursor:not-allowed; }
 // Dev mode: fetch the golden template bytes from disk. The build
 // replaces this entire block with an inlined base64 blob for prod.
 if(!window.__TEMPLATE_GOLDEN_B64){
-  window.__TEMPLATE_GOLDEN_B64_PENDING = fetch("../docs/template_golden.xlsx")
+  window.__TEMPLATE_GOLDEN_B64_PENDING = fetch("../docs/template_advanced.xlsx")
     .then(r => r.arrayBuffer())
     .then(buf => {
       const bytes = new Uint8Array(buf);

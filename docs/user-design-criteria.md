@@ -190,4 +190,4 @@ Sources: MCDOT §3.4 "Runoff Coefficients" — states the weighting formula expl
 
 The composite C feeds the small-area Tc lookup above and the Rational Method `Q = C i A` (`engineering-methodology.md` §1).
 
-Calculator enforcement: the HTML calculator's Drainage Area tab accepts C as a single value per row. For catchments with multiple land uses, enter the composite C computed per the formula above. The WIP xlsx template (`docs/template_wip_new.xlsx`) implements the composite C computation on its `C_FACTOR` sheet (column M across up to eight land-use subareas). A future pass could add a subarea-breakdown UI to the HTML calculator that computes the composite C automatically.
+Calculator enforcement: the HTML calculator's Drainage Area tab accepts C as a single value per row. For catchments with multiple land uses, enter the composite C computed per the formula above. The WIP xlsx template (`docs/template_basic.xlsx`) implements the composite C computation on its `C_FACTOR` sheet (column M across up to eight land-use subareas). A future pass could add a subarea-breakdown UI to the HTML calculator that computes the composite C automatically.

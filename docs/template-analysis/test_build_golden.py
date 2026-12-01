@@ -1,5 +1,5 @@
 # Tests for build_golden.py - applies Spec-2 edits to the repaired WIP
-# template, producing template_golden.xlsx. Shared fixture `golden_built`
+# template, producing template_advanced.xlsx. Shared fixture `golden_built`
 # lives in conftest.py.
 #
 # Incremental testing strategy: `golden_built` runs the full builder via

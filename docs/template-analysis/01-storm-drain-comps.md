@@ -142,4 +142,4 @@ None. No repairs needed for this sheet.
 
 ---
 
-> Correction landed in Spec 3 pre-work: an earlier version of this doc listed column R as "Manning's n." Verified empirically against the row-8 headers in both `template_wip_new.xlsx` and `template_golden.xlsx`.
+> Correction landed in Spec 3 pre-work: an earlier version of this doc listed column R as "Manning's n." Verified empirically against the row-8 headers in both `template_basic.xlsx` and `template_advanced.xlsx`.

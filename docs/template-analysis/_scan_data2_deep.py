@@ -18,8 +18,8 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).parent
-TARGETS = [HERE.parent / "template_wip_new.xlsx",
-           HERE.parent / "template_golden.xlsx"]
+TARGETS = [HERE.parent / "template_basic.xlsx",
+           HERE.parent / "template_advanced.xlsx"]
 
 VLOOKUP_DATA2 = re.compile(
     r"VLOOKUP\s*\(\s*([^,]+)\s*,\s*'?DATA2'?!\$?[A-Z]+\$?\d*:\$?[A-Z]+\$?\d*\s*,\s*(\d+)",
