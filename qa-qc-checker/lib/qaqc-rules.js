@@ -121,10 +121,10 @@
      source to a specific manual page. They are kept here, verbatim from
      the citation table, so a reviewer has exactly one place to audit. */
   const T = {
-    vMinWarn:       3,    // fps — MDSHA §5.3.4 B p 5-21 (desirable min)
-    vMinFail:       2,    // fps — HDS-5 convention; citation table flags as unsourced in repo PDFs
-    vMaxWarn:      10,    // fps — MCDOT §4.5.3.1 p 57 (10-yr storm)
-    vMaxFail:      15,    // fps — HDS-5 convention; citation table flags as weakly sourced
+    vMinWarn:       3,    // fps — MDSHA §5.3.4 B p 5-21 (desirable min); HEC-22 §9.2.3 p 159; PGCo SWM Manual Ch. 8 ¶6
+    vMinFail:       2.5,  // fps — MDSHA §5.2.5 B p 5-5 ("full flow velocities are not less than 2.5 fps")
+    vMaxWarn:      10,    // fps — MDSHA §5.2.5 C p 5-5 (in-system, abrasion); MCDOT §4.5.3.1 p 57 (outlet, 10-yr storm)
+                          // no sourced hard ceiling above 10 fps exists in the repo PDFs — rule is warn-only
     sizeMinWarnIn: 15,    // in — MDSHA §5.3.4 A p 5-21; MCDOT §4.3.3(f) p 48; PGCo C-19 p 4
     sizeMinFailIn: 12,    // in — MCDOT §4.3.3(f) p 48 (RCP with waiver)
     coverMinWarnFt: 2,    // ft — MDSHA §4.9.4 A p 4-34 (construction floor 24 in)
@@ -132,7 +132,7 @@
     tcMinWarnMin:   5,    // min — MDSHA §2.5.1 p 2-8; MCDOT Table 3-3 p 17; HEC-22 §9.2.2 p 158
     hglRimWarnFt:   1,    // ft — MCDOT §4.3.1 p 41; PGCo I-2 p 10 (1 ft HGL freeboard below rim)
     hglCrownWarnFt: 1,    // ft — MCDOT §4.3.1 p 41 (1 ft above crown is the ceiling, so 1 ft either side of crown is the design-preference window)
-    junctionDropWarnFt: 0.5, // ft — PGCo G-25 p 10 sources 2 ft; 0.5 ft warn is engineering judgment per citation table
+    junctionDropWarnFt: 2, // ft — PGCo G-25 p 10 (granite-block treatment trigger); MCDOT §4.2.4(2)(b) p 40 (1.5:1 shaped-channel limit ≈ 2 ft over a 3-ft structure)
     /* RCP-001..006 are engine-fidelity judgments, not code requirements. The
        citation table lists them as "engineering tolerance" without sourcing a
        manual. HGL uses 0.01 ft because elevations are reported to 0.01 ft; a
@@ -518,16 +518,17 @@
       } },
 
     { id: "HYD-002", category: "hydraulic", title: "Velocity above maximum",
-      citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
-                  note: "High velocity causes abrasion; outlet protection "
-                      + "or energy dissipation is required." },
+      citation: { source: "MDSHA §5.2.5 C; MCDOT §4.5.3.1", section: "p 5-5; p 57",
+                  note: "Velocities above 10 fps should be avoided because of "
+                      + "abrasion; no manual in the repo sets a higher hard "
+                      + "ceiling, so this rule is warn-only." },
       requires: ["pipes", "recomputed"],
       eval(m, rc){
         const out = [];
         rc.pipes.forEach((c, i) => {
           const v = num(c.velocity);
           if(!Number.isFinite(v)) return;
-          const sev = v > T.vMaxFail ? "fail" : (v > T.vMaxWarn ? "warn" : null);
+          const sev = v > T.vMaxWarn ? "warn" : null;
           if(!sev) return;
           out.push(finding(this, sev, pipeTarget(m.pipes[i]),
             "Full-flow velocity " + v.toFixed(2)
@@ -716,9 +717,10 @@
       } },
 
     { id: "HYD-011", category: "hydraulic", title: "Invert drop at structure exceeds the drop-structure threshold",
-      citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
-                  note: "A drop beyond the threshold requires a drop "
-                      + "structure or energy dissipation." },
+      citation: { source: "PGCo G-25; MCDOT §4.2.4(2)(b)", section: "p 10; p 40",
+                  note: "PGCo requires granite-block bottom treatment past "
+                      + "2 ft of drop; MCDOT's 1.5:1 shaped-channel limit "
+                      + "yields the same trigger over a 3-ft structure." },
       requires: ["pipes", "invUp", "invDn"],
       eval(m){
         const { out: adj } = graph(m);

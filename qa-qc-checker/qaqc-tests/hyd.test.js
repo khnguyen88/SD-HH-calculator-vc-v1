@@ -40,11 +40,17 @@ test("HYD-001 passes at an adequate velocity", () => {
   assert.equal(only(cleanModel(), "HYD-001")[0].severity, "pass");
 });
 
-test("HYD-002 fails above the maximum-velocity fail threshold", () => {
+test("HYD-002 warns above the maximum-velocity threshold (no sourced hard fail exists)", () => {
   const m = cleanModel();
-  const rc = withRc(m, r => { r.pipes[0].velocity = T.vMaxFail + 1; });
-  assert.equal(only(m, "HYD-002", rc)[0].severity, "fail");
+  const rc = withRc(m, r => { r.pipes[0].velocity = T.vMaxWarn + 1; });
+  assert.equal(only(m, "HYD-002", rc)[0].severity, "warn");
   assert.equal(only(cleanModel(), "HYD-002")[0].severity, "pass");
+});
+
+test("HYD-002 passes at exactly the maximum-velocity threshold", () => {
+  const m = cleanModel();
+  const rc = withRc(m, r => { r.pipes[0].velocity = T.vMaxWarn; });
+  assert.equal(only(m, "HYD-002", rc)[0].severity, "pass");
 });
 
 test("HYD-003 fails below the minimum mainline pipe size", () => {
@@ -120,8 +126,16 @@ test("HYD-010 warns when the junction angle rule is not controlling-angle", () =
   assert.equal(only(cleanModel(), "HYD-010")[0].severity, "pass");
 });
 
-test("HYD-011 warns on an undeclared invert drop at a structure", () => {
-  const m = withDefect(mm => { mm.pipes[2].usInvert = 310.00; });
+test("HYD-011 warns on an undeclared invert drop past the 2-ft PGCo trigger", () => {
+  const m = withDefect(mm => { mm.pipes[2].usInvert = 309.00; });
   assert.equal(only(m, "HYD-011")[0].severity, "warn");
   assert.equal(only(cleanModel(), "HYD-011")[0].severity, "pass");
+});
+
+test("HYD-011 stays silent on a sub-2-ft construction drop", () => {
+  const m = withDefect(mm => { mm.pipes[2].usInvert = 310.60; });
+  const got = only(m, "HYD-011");
+  assert.ok(got.every(f => f.severity === "pass"),
+    "expected no HYD-011 warn/fail below the 2-ft trigger, got "
+      + JSON.stringify(got.map(f => f.severity)));
 });
