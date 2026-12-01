@@ -1438,6 +1438,30 @@ test("formulas reference numbering has no duplicate or skipped section number", 
   assert.deepStrictEqual(titled, uniq, "duplicate section number after renumbering");
 });
 
+// --- Spec 2026-12-01: References & Lookup Tables (section 11) ------------
+
+test("formulas reference section 11 lists external docs with FHWA/state URLs", () => {
+  const node = sdc.buildFormulasReferenceSheet();
+  const text = node.textContent;
+  assert.ok(/11\.\s*References/i.test(text), "section 11 header missing");
+  // Hyperlinks must be anchor tags.
+  const hrefs = [...node.querySelectorAll("a[href]")]
+    .map((a) => a.getAttribute("href"));
+  const knownHost = (h) => /fhwa\.dot\.gov|roads\.maryland\.gov|montgomerycountymd\.gov|princegeorgescountymd\.gov/.test(h);
+  assert.ok(hrefs.some(knownHost),
+    "no hyperlink to a known reference host; got " + hrefs.join(", "));
+});
+
+test("formulas reference section 11 includes the full 100-row DATA2 table", () => {
+  const node = sdc.buildFormulasReferenceSheet();
+  // DATA2's y/d=0.50 row must show A/d² = 0.3927 to 4 decimals (π/8).
+  assert.ok(/0\.3927/.test(node.textContent),
+    "DATA2 A/d² at y/d=0.50 must display 0.3927 (π/8)");
+  // TABLE46's 24-in -> 30x19 elliptical row must appear with area 4.10.
+  assert.ok(/24[\s\S]{0,60}30[\s\S]{0,20}19[\s\S]{0,20}4\.10/.test(node.textContent),
+    "TABLE46 24-in -> 30x19 row with area 4.10 must appear");
+});
+
 test("partial-flow detail sheet renders one block per pipe", () => {
   // The dev file calls seedExample() on init, so state.pipes is populated.
   const node = sdc.buildPartialFlowDetailSheet();

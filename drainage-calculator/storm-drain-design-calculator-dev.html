@@ -4357,6 +4357,106 @@ function buildFormulasReferenceSheet(){
   }
   body.push(csSection("10. Weir \u2014 Submerged Flow, Villemonte Correction (Outlet Structure tab)", el("div",{}, b9)));
 
+  // ---------------- 11. References & Lookup Tables (Spec 2026-12-01) ----------------
+  // External document URLs + the full lookup tables the engine uses
+  // (DATA2 computed from partialFlowCircular; HEC-22 Table 9.4 from
+  // kAhFromAngle; TABLE46 directly). Lets a reviewer audit any number
+  // against the source without leaving the calculator.
+  // Multi-column table helper (csTable is key-value only).
+  const multiTable = (headers, rows) => {
+    const t = el("table", { class: "cs-multi" });
+    t.appendChild(el("tr", {},
+      headers.map(h => el("th", {}, h))));
+    for (const r of rows) {
+      t.appendChild(el("tr", {},
+        r.map(c => el("td", {}, c))));
+    }
+    return t;
+  };
+  const b11 = [];
+  const REF_DOCS = [
+    { doc: "FHWA HEC-22 (4th ed., 2024) \u2014 Urban Drainage Design Manual",
+      section: "Table 9.4 (k_Ah values)",
+      url: "https://www.fhwa.dot.gov/engineering/hydraulics/pubs/24006/hif24006.pdf",
+      usedIn: "junction k_Ah (controlling-angle rule)" },
+    { doc: "FHWA HDS-5 (3rd ed., 2012) \u2014 Hydraulic Design of Highway Culverts",
+      section: "Chart 24 (elliptical partial flow)",
+      url: "https://www.fhwa.dot.gov/engineering/hydraulics/library_arc.cfm?pub_number=7&id=13",
+      usedIn: "elliptical equivalent-D approximation (TABLE46 proxy below)" },
+    { doc: "MDSHA Drainage Manual (Sept 2023)",
+      section: "Ch. 5 \u00a75.3.4, p. 5-26, Fig. 5-8",
+      url: "https://www.roads.maryland.gov/OPPEN/DrainageManual.pdf",
+      usedIn: "controlling-angle rule (smaller-Lv default)" },
+    { doc: "MCDOT Drainage Manual (Revised Final June 2014)",
+      section: "\u00a74.3.2.3, p. 46",
+      url: "https://www.montgomerycountymd.gov/dot-dte/",
+      usedIn: "controlling-angle rule (mirrors MDSHA)" },
+    { doc: "PG County SWM Design Manual (Sept 30, 2014)",
+      section: "Ch. 8 \u00a78.2.1; checklist C-19 / G-8 / G-9 / C-20 / C-21 / H-6 / L-4 / I-2",
+      url: "https://www.princegeorgescountymd.gov/departments-offices/dpie",
+      usedIn: "QA/QC overlay (PGC-* rules)" },
+  ];
+  // External docs sub-block
+  b11.push(el("div",{class:"cs-block-title"}, "External document references"));
+  b11.push(csSub("Links open in a new tab. The repo also bundles HEC-22 "
+    + "(docs/hif24006.pdf) and the MDSHA / MCDOT / PG County manuals as "
+    + "PDFs; HDS-5 is linked out only (not bundled)."));
+  b11.push(multiTable(
+    ["Document", "Section / table", "Link", "Used in"],
+    REF_DOCS.map(r => [r.doc, r.section,
+      el("a", {href:r.url, target:"_blank", rel:"noopener noreferrer"}, r.url),
+      r.usedIn])
+  ));
+
+  // DATA2 full table \u2014 collapsible
+  b11.push(el("div",{class:"cs-block-title", style:"margin-top:14px;"},
+    "DATA2 \u2014 circular partial-flow lookup (100 rows)"));
+  const data2Body = [];
+  for(let i=1;i<=100;i++){
+    const yr = i/100;
+    const g = partialFlowCircular(yr, 1.0);
+    data2Body.push([fmt(yr,2), fmt(g.param,4), fmt(g.areaSf,4)]);
+  }
+  const data2Details = el("details",{}, [
+    el("summary",{}, "Show full 100-row table"),
+    csSub("Computed from partialFlowCircular (exact closed form). Matches "
+      + "the xlsx DATA2 table to 2\u00d710\u207b\u00b3; see Spec 7c Task 8."),
+    multiTable(["y/d\u2080","A\u00b7R^(2/3)/d\u2080^(8/3)","A/d\u2080\u00b2"], data2Body),
+  ]);
+  b11.push(data2Details);
+
+  // HEC-22 Table 9.4 \u2014 5 knots
+  b11.push(el("div",{class:"cs-block-title", style:"margin-top:14px;"},
+    "HEC-22 Table 9.4 \u2014 k_Ah piecewise linear (access_hole)"));
+  b11.push(csSub("Values from kAhFromAngle. The junction detail blocks "
+    + "elsewhere in the app use these same five knots."));
+  const kbBody = [];
+  for(const r of [[0,180],[22.5,157.5],[45,135],[60,120],[90,90]]){
+    kbBody.push([fmt(r[1],1), fmt(r[0],1), fmt(kAhFromAngle("access_hole", r[0]),3)]);
+  }
+  b11.push(multiTable(["Interior angle \u03b8 (\u00b0)","Deflection (\u00b0)","k_Ah"], kbBody));
+
+  // TABLE46 \u2014 HDS-5 Chart 24 proxy
+  b11.push(el("div",{class:"cs-block-title", style:"margin-top:14px;"},
+    "TABLE46 \u2014 HDS-5 Chart 24 proxy (circular \u2194 elliptical equivalents)"));
+  b11.push(csSub("The engine's actual lookup for elliptical pipes "
+    + "(equivalent-D approximation). Dashes mean no canonical elliptical "
+    + "size exists at that circular diameter; the engine interpolates or "
+    + "falls through to circular. For the original chart see the HDS-5 "
+    + "link above."));
+  const t46Body = TABLE46.map(r => [
+    fmt(r.cdia, 0),
+    fmt(r.carea, 2),
+    r.espan == null ? "\u2014" : fmt(r.espan, 0),
+    r.erise == null ? "\u2014" : fmt(r.erise, 0),
+    r.earea == null ? "\u2014" : fmt(r.earea, 2),
+  ]);
+  b11.push(multiTable(
+    ["Circular D (in)","Circular A (sf)","Elliptical span (in)","Elliptical rise (in)","Elliptical A (sf)"],
+    t46Body));
+
+  body.push(csSection("11. References & Lookup Tables", el("div",{}, b11)));
+
   return sheetWrapper("formulas", "Formulas & Worked Examples", "Every governing equation used in this tool, with a live example computed from the current project", body);
 }
 
