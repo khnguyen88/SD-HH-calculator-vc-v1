@@ -1775,6 +1775,39 @@ def normalize_future_function_prefixes(wb):
     return fixed
 
 
+# HGL(25YEAR) aux columns whose WIP-inherited formulas key off the label
+# column A: bare INDEX/MATCH in Q/R/S/V, and the product U = T*R.
+_HGL25_AUX_INDEX_COLS = ("Q", "R", "S", "V")
+
+
+def guard_hgl_25year_blank_row_formulas(wb):
+    """Blank the HGL(25YEAR) aux columns on blank label rows.
+
+    Q/R/S/V inherit bare INDEX/MATCH on the label column from the WIP and
+    U is =T*R, so every unused row (blank A) surfaced #N/A / #VALUE! —
+    noise a reviewer could mistake for a broken sheet once the surrounding
+    #NAME? was fixed. T and the check columns already guard on A; wrap the
+    remaining five the same way. Idempotent: already-guarded formulas are
+    left alone."""
+    if "HGL(25YEAR)" not in wb.sheetnames:
+        return 0
+    ws = wb["HGL(25YEAR)"]
+    guarded = 0
+    for r in range(HGL_DATA_START, HGL_DATA_END + 1):
+        for col in _HGL25_AUX_INDEX_COLS:
+            v = ws[f"{col}{r}"].value
+            if isinstance(v, str) and v.startswith("=INDEX("):
+                ws[f"{col}{r}"].value = f'=IF($A{r}="","",{v[1:]})'
+                guarded += 1
+        u = ws[f"U{r}"].value
+        if isinstance(u, str) and re.fullmatch(rf"=T{r}\*R{r}", u):
+            # ""*"" is #VALUE!, so U needs its own guard even once T and R
+            # are blank-safe.
+            ws[f"U{r}"].value = f'=IF($A{r}="","",T{r}*R{r})'
+            guarded += 1
+    return guarded
+
+
 def main(src, dst):
     wb = openpyxl.load_workbook(src, data_only=False)
     add_config_sheet(wb)
@@ -1795,6 +1828,7 @@ def main(src, dst):
     add_data3_sheet(wb)        # <-- Spec 7b Slice A
     repair_table_column_definitions(wb)  # <-- must run after any insert_cols
     label_partial_flow_block(wb)  # <-- Spec 7c Task 7: row-8 labels only
+    guard_hgl_25year_blank_row_formulas(wb)
     enable_iterative_calculation(wb)
     # Last pass before save: every future function must carry its _xlfn.
     # prefix in the stored text or Excel loads it as #NAME?. Covers both

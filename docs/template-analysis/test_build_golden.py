@@ -1143,6 +1143,26 @@ def test_future_functions_are_xlfn_prefixed(golden_built):
     )
 
 
+def test_hgl_25year_aux_columns_blank_on_blank_label_rows(golden_built):
+    """HGL(25YEAR)'s Q/R/S/V carry bare INDEX/MATCH on the label column
+    and U is =T*R, all inherited from the WIP without blank-label guards,
+    so every unused row surfaced #N/A / #VALUE! noise (360 error cells on
+    the blank rows, previously masked by the sheet-wide #NAME?). Assert
+    all five aux columns blank-guard on A like the T column always did."""
+    ws = golden_built["HGL(25YEAR)"]
+    checked = 0
+    for r in range(7, 92):
+        for col in ("Q", "R", "S", "V", "U"):
+            v = ws[f"{col}{r}"].value
+            if v is None:
+                continue
+            assert (
+                isinstance(v, str) and v.startswith(f'=IF($A{r}="","",')
+            ), f"HGL(25YEAR)!{col}{r} is not blank-guarded: {str(v)[:90]!r}"
+            checked += 1
+    assert checked > 400, f"only {checked} aux formulas found"
+
+
 def test_golden_contains_no_let(golden_built):
     """The golden must not use LET at all. Excel builds without LET
     refuse to OPEN a workbook whose stored formulas carry _xlfn.LET
