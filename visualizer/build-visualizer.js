@@ -14,6 +14,8 @@ const SHEETJS = path.join(ROOT, "..", "drainage-calculator", "lib", "sheetjs-bun
 const SHAPE_READER = path.join(ROOT, "..", "drainage-calculator", "lib", "xlsx-shape-reader.js");
 // Spec 8a: share the calculation engine with the calculator.
 const CALC_ENGINE = path.join(ROOT, "..", "drainage-calculator", "lib", "calc-engine.js");
+const EXAMPLES_DATA = path.join(ROOT, "lib", "examples-data.js");
+const EXAMPLES_RENDERER = path.join(ROOT, "lib", "examples-renderer.js");
 const SENTINEL = "<!-- SHEETJS -->";
 
 function build() {
@@ -63,6 +65,32 @@ function build() {
     () => "<script>\n/* ==== calc-engine (inlined by build-visualizer.js) ==== */\n"
         + calcEngineSrc
         + "\n/* ==== end calc-engine ==== */\n</script>"
+  );
+
+  // Spec: 2026-11-30 Visualizer Examples view. Inline both lib modules
+  // after calc-engine so the renderer can read window.__calcEngine.
+  const examplesDataSrc = fs.readFileSync(EXAMPLES_DATA, "utf8");
+  const examplesDataRe = /<!--\s*EXAMPLES_DATA_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\/lib\/examples-data\.js"><\/script>/;
+  if (!examplesDataRe.test(out)) {
+    throw new Error("EXAMPLES_DATA_PLACEHOLDER marker not found in dev HTML");
+  }
+  out = out.replace(
+    examplesDataRe,
+    () => "<script>\n/* ==== examples-data (inlined by build-visualizer.js) ==== */\n"
+        + examplesDataSrc
+        + "\n/* ==== end examples-data ==== */\n</script>"
+  );
+
+  const examplesRendererSrc = fs.readFileSync(EXAMPLES_RENDERER, "utf8");
+  const examplesRendererRe = /<!--\s*EXAMPLES_RENDERER_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\/lib\/examples-renderer\.js"><\/script>/;
+  if (!examplesRendererRe.test(out)) {
+    throw new Error("EXAMPLES_RENDERER_PLACEHOLDER marker not found in dev HTML");
+  }
+  out = out.replace(
+    examplesRendererRe,
+    () => "<script>\n/* ==== examples-renderer (inlined by build-visualizer.js) ==== */\n"
+        + examplesRendererSrc
+        + "\n/* ==== end examples-renderer ==== */\n</script>"
   );
 
   fs.writeFileSync(OUT, out, "utf8");

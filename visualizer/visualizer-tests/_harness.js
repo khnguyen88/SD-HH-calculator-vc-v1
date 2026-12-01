@@ -8,6 +8,8 @@ const SHAPE_READER_PATH = path.join(__dirname, "..", "..",
   "drainage-calculator", "lib", "xlsx-shape-reader.js");
 const CALC_ENGINE_PATH = path.join(__dirname, "..", "..",
   "drainage-calculator", "lib", "calc-engine.js");
+const EXAMPLES_DATA_PATH = path.join(__dirname, "..", "lib", "examples-data.js");
+const EXAMPLES_RENDERER_PATH = path.join(__dirname, "..", "lib", "examples-renderer.js");
 
 function loadVisualizer(extraHeadScripts, opts) {
   opts = opts || {};
@@ -30,6 +32,19 @@ function loadVisualizer(extraHeadScripts, opts) {
   html = html.replace(
     /<script src="\.\.\/drainage-calculator\/lib\/calc-engine\.js"><\/script>/,
     () => "<script>\n" + calcEngineSrc + "\n</script>"
+  );
+
+  // 2026-11-30: examples-data + examples-renderer. Same eager-inline
+  // reason as the modules above — jsdom cannot fetch relative src.
+  const examplesDataSrc = fs.readFileSync(EXAMPLES_DATA_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\/lib\/examples-data\.js"><\/script>/,
+    () => "<script>\n" + examplesDataSrc + "\n</script>"
+  );
+  const examplesRendererSrc = fs.readFileSync(EXAMPLES_RENDERER_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\/lib\/examples-renderer\.js"><\/script>/,
+    () => "<script>\n" + examplesRendererSrc + "\n</script>"
   );
 
   const dom = new JSDOM(html, {
