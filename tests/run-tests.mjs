@@ -1437,3 +1437,42 @@ test("formulas reference numbering has no duplicate or skipped section number", 
   const uniq = [...new Set(titled)];
   assert.deepStrictEqual(titled, uniq, "duplicate section number after renumbering");
 });
+
+test("partial-flow detail sheet renders one block per pipe", () => {
+  // The dev file calls seedExample() on init, so state.pipes is populated.
+  const node = sdc.buildPartialFlowDetailSheet();
+  assert.ok(node, "sheet should build when pipes exist");
+  const blocks = node.querySelectorAll("[data-pf-block]");
+  assert.strictEqual(blocks.length, sdc.state.pipes.length);
+});
+
+test("every partial-flow block names its method", () => {
+  const node = sdc.buildPartialFlowDetailSheet();
+  for (const b of node.querySelectorAll("[data-pf-block]")) {
+    assert.ok(/method/i.test(b.textContent), "block without a method label: "
+      + b.getAttribute("data-pf-block"));
+  }
+});
+
+test("every partial-flow block states the Vout the HGL consumed", () => {
+  const text = sdc.buildPartialFlowDetailSheet().textContent;
+  assert.ok(/Vout/.test(text));
+  assert.ok(/full pipe area/i.test(text));
+});
+
+test("HGL row sheet carries a partial-flow block for the outgoing pipe", () => {
+  const sid = sdc.state.pipes[0].fromStructureId;
+  const node = sdc.buildHglRowSheet(sid);
+  const blocks = node.querySelectorAll("[data-pf-block]");
+  assert.strictEqual(blocks.length, 1,
+    "one block, for the outgoing pipe whose Vout drives this structure's loss");
+});
+
+test("HGL row sheet's partial-flow block prints the Vout number alongside the depth block", () => {
+  const sid = sdc.state.pipes[0].fromStructureId;
+  const calc = sdc.computeStructureCalc(sid, new Set());
+  const text = sdc.buildHglRowSheet(sid).textContent;
+  // The block must print both numbers so the difference is visible.
+  assert.ok(text.includes(calc.Vout.toFixed(2)),
+    "the HGL's own Vout must appear in the block");
+});

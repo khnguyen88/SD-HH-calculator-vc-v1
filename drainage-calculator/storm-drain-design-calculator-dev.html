@@ -3934,6 +3934,13 @@ function buildHglRowSheet(structureId, stormOverride){
       structLossBody.push(csResult("H_ah / Hb", fmt(calc.Hb,4)+" ft"));
     }
     body.push(csSection("Structure loss", el("div",{}, structLossBody)));
+    // Spec 7c: partial-flow check for the outgoing pipe whose Vout drove
+    // the structure-loss computation above. Printed next to the Vout so a
+    // reviewer sees both at once.
+    if(calc.outPipe){
+      body.push(csSection("Partial-flow check (outgoing pipe)",
+        csPartialFlowBlock(pipePartialFlowSteps(calc.outPipe, stormOverride))));
+    }
     const hglNodes = [
       csFormula(["Upstream HGL = Downstream Elev + Hf + Hb"]),
       csFormula(["Upstream HGL = "+fmt(calc.downstreamElev,2)+" + "+fmt(calc.Hf,4)+" + "+fmt(calc.Hb,4)]),
@@ -4054,6 +4061,70 @@ function buildOutletStageSheet(stageResult, os){
    can never drift out of sync with what the calculators actually do.
 ======================================================================= */
 function csSub(text){ return el("div",{class:"cs-note", style:"font-style:normal;margin:2px 0 8px 0;"}, text); }
+
+// Spec 7c: renders one partialFlowSteps() structure as a calc-sheet block.
+// The step data comes from the engine; this function only decides how it looks.
+function csPartialFlowBlock(steps){
+  const kids = [];
+  kids.push(el("div",{class:"cs-block-title"}, "PARTIAL FLOW — " + steps.label));
+  kids.push(csSub("method: " + steps.method));
+  if(steps.steps.length){
+    const rows = steps.steps.map(s => [
+      s.label,
+      s.expr + (s.substituted ? "   =   " + s.substituted : "")
+        + (s.result ? "   =   " + s.result + (s.units ? " " + s.units : "") : ""),
+    ]);
+    kids.push(csTable(rows));
+  }
+  if(steps.note) kids.push(csSub(steps.note));
+  kids.push(csSub(steps.hglNote));
+  return el("div",{class:"cs-block","data-pf-block":steps.label}, kids);
+}
+
+// Spec 7c: collect the inputs partialFlowSteps needs for one pipe row.
+// Follows the labelling convention used elsewhere (findStructure, then
+// structureId || id fallback). state.hydraulics.partialFlowMethod is the
+// Spec 7b Config toggle; undefined is fine — the label falls back to
+// equivalent-D.
+function pipePartialFlowSteps(pipe, stormOverride){
+  const geo = pipeGeometry(pipe);
+  const fromSt = findStructure(pipe.fromStructureId);
+  const toSt   = findStructure(pipe.toStructureId);
+  const fromLbl = fromSt ? (fromSt.structureId || fromSt.id) : (pipe.fromStructureId || "?");
+  const toLbl   = toSt   ? (toSt.structureId   || toSt.id)   : (pipe.toStructureId   || "?");
+  const label = fromLbl + " → " + toLbl;
+  if(!geo){
+    return { label, method: "—", solved:false, surcharged:false,
+             steps:[], note:"Pipe geometry is incomplete.",
+             hglNote:"", vFullArea:null };
+  }
+  return partialFlowSteps({
+    label,
+    Q: pipeDesignQ(pipe, new Set(), stormOverride),
+    n: pipeEffectiveN(pipe),
+    S: pipeEffectiveSlope(pipe),
+    diamFt: geo.equivDiamIn / 12,
+    shape: pipe.shape,
+    areaFullSf: geo.areaSf,
+    configMethod: state.hydraulics && state.hydraulics.partialFlowMethod,
+  });
+}
+
+// Spec 7c: per-reach partial-flow detail sheet. One block per pipe; the
+// 25-yr variant labels its title so a reviewer printing both can tell
+// them apart.
+function buildPartialFlowDetailSheet(stormOverride){
+  if(!state.pipes.length) return null;
+  const blocks = state.pipes.map(p =>
+    csPartialFlowBlock(pipePartialFlowSteps(p, stormOverride))
+  );
+  const title = stormOverride === "25yr"
+    ? "Partial Flow Depth — 25-yr Check"
+    : "Partial Flow Depth — Check";
+  const wrap = el("div",{class:"cs-sheet"},
+    [ el("div",{class:"cs-title"}, title) ].concat(blocks));
+  return wrap;
+}
 
 function buildFormulasReferenceSheet(){
   const body = [];
@@ -5169,7 +5240,8 @@ function printAllDetailSheets(){
     return sum + computeRatingCurve(os.id).rows.length;
   }, 0);
   const estimatedPages = Math.ceil(totalStageRows / 50) +
-    state.drainage.length + state.structures.length + state.pipes.length + 4;
+    state.drainage.length + state.structures.length + state.pipes.length + 4 +
+    Math.ceil(state.pipes.length / 3) * 2;   // partial-flow blocks, both storms
   if (estimatedPages > 30) {
     const ok = window.confirm(
       "This print job may produce approximately " + estimatedPages +
@@ -5182,10 +5254,12 @@ function printAllDetailSheets(){
   const drain   = buildDrainageDetailSheet();    if(drain)   nodes.push(drain);
   const structs = buildStructuresDetailSheet();  if(structs) nodes.push(structs);
   const pipes   = buildPipesDetailSheet();       if(pipes)   nodes.push(pipes);
+  const pf      = buildPartialFlowDetailSheet(); if(pf)      nodes.push(pf);
   buildOutletTablePrintSheet().forEach(n=>nodes.push(n));
   const inlet   = buildInletDetailSheet();       if(inlet)   nodes.push(inlet);
   const hgl     = buildHglDetailSheet();         if(hgl)     nodes.push(hgl);
   const pipes25 = buildPipesDetailSheet("25yr"); if(pipes25) nodes.push(pipes25);
+  const pf25    = buildPartialFlowDetailSheet("25yr"); if(pf25) nodes.push(pf25);
   const hgl25   = buildHglDetailSheet("25yr");   if(hgl25)   nodes.push(hgl25);
   if(!nodes.length){ toast("Nothing to print yet — add some rows first.", true); return; }
   printNodes(nodes, "tabloid");
@@ -6153,6 +6227,7 @@ window.__sdc = { state, computeTotalFlow, computeStructureCalc, calcPipeRow, pip
   defaultRainfallSettings, getTabs, renderRainfall,
   hglMethodFromLabel, hglMethodLabel, captureState, restoreState,
   buildHglRowSheet, buildHglDetailSheet, buildFormulasReferenceSheet, buildVisualizerPayload, encodeVisualizerHandoff, VISUALIZER_HASH_MAX,
+  buildPartialFlowDetailSheet, csPartialFlowBlock, pipePartialFlowSteps,
   openInVisualizer,
   MDSHA_INTENSITY, MOCO_INTENSITY, NOAA_ATLAS14, NOAA_COUNTY_LIST, INLET_STRUCTURES,
   kAhFromAngle, resolveStructureCategory, STRUCTURE_CATALOG,
