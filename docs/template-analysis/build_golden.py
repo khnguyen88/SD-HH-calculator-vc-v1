@@ -386,11 +386,17 @@ def _add_checks_to_hgl_sheet(ws, rim_formula_fn, start_search_letter):
             ),
         )
         rim_expr = rim_formula_fn(r)
+        hgl_ref = f"{HGL_COL_HGL_AT_FROM}{r}"
+        # No LET here on purpose: Excel builds without LET (which exist —
+        # the machine this template is verified on knows XLOOKUP but not
+        # LET) REFUSE TO OPEN a workbook whose stored formulas carry
+        # _xlfn.LET, and a bare LET is #NAME? on every Excel. Inline the
+        # rim expression twice instead.
         ws.cell(
             row=r, column=rim_col,
             value=(
-                f'=LET(rim,{rim_expr},hgl,{HGL_COL_HGL_AT_FROM}{r},'
-                f'IF(OR(rim="",hgl=""),"",IF(rim-hgl<1,"FAIL","OK")))'
+                f'=IF(OR({rim_expr}="",{hgl_ref}=""),"",'
+                f'IF({rim_expr}-{hgl_ref}<1,"FAIL","OK"))'
             ),
         )
         ws.cell(
@@ -1725,6 +1731,50 @@ def label_partial_flow_block(wb):
     return wb
 
 
+# Future functions must be stored _xlfn.-prefixed in the file format; a
+# bare name or an _xludf. prefix (Excel's marker for an unrecognized
+# function) loads as #NAME? in every Excel version. The WIP's HGL(25YEAR)
+# tab carries _xludf.XLOOKUP (that sheet never computed), and earlier
+# builder passes wrote bare XLOOKUP text through openpyxl. The lookbehind
+# keeps already-prefixed names unmatched. LET is deliberately absent: the
+# golden must not contain LET at all — Excel builds without LET refuse to
+# OPEN a workbook whose stored formulas carry _xlfn.LET (verified
+# 2026-12-01 on this project's verification machine, which knows XLOOKUP
+# but not LET); test_build_golden.py guards against it.
+_FUTURE_FNS = ("XLOOKUP",)
+_BARE_FUTURE_FN_RES = tuple(
+    (fn, re.compile(r"(?<![\w.$])" + fn + r"\(")) for fn in _FUTURE_FNS
+)
+
+
+def normalize_future_function_prefixes(wb):
+    """Rewrite bare- and _xludf-prefixed future functions to _xlfn. so the
+    saved golden resolves them instead of showing #NAME?. Idempotent:
+    _xlfn.-prefixed text is left alone."""
+    from openpyxl.worksheet.formula import ArrayFormula
+    fixed = 0
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                v = cell.value
+                if isinstance(v, ArrayFormula):
+                    txt = v.text
+                elif isinstance(v, str) and v.startswith("="):
+                    txt = v
+                else:
+                    continue
+                new = txt.replace("_xludf.", "_xlfn.")
+                for fn, rx in _BARE_FUTURE_FN_RES:
+                    new = rx.sub("_xlfn." + fn + "(", new)
+                if new != txt:
+                    if isinstance(v, ArrayFormula):
+                        cell.value = ArrayFormula(v.ref, new)
+                    else:
+                        cell.value = new
+                    fixed += 1
+    return fixed
+
+
 def main(src, dst):
     wb = openpyxl.load_workbook(src, data_only=False)
     add_config_sheet(wb)
@@ -1746,6 +1796,10 @@ def main(src, dst):
     repair_table_column_definitions(wb)  # <-- must run after any insert_cols
     label_partial_flow_block(wb)  # <-- Spec 7c Task 7: row-8 labels only
     enable_iterative_calculation(wb)
+    # Last pass before save: every future function must carry its _xlfn.
+    # prefix in the stored text or Excel loads it as #NAME?. Covers both
+    # builder-written formulas and text inherited from the WIP.
+    normalize_future_function_prefixes(wb)
     wb.save(dst)
     # Post-save: fix sheet3 metadata that openpyxl.insert_cols left stale.
     # Only runs on the same build invocations that actually performed the

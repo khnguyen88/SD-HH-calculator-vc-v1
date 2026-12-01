@@ -1109,3 +1109,61 @@ def test_downstream_str_type_vlookup_index_resolves_to_str_type_column(golden_bu
         )
         checked += 1
     assert checked > 50, f"only {checked} Downstream Str Type formulas found"
+
+
+def test_future_functions_are_xlfn_prefixed(golden_built):
+    """Excel stores future functions (XLOOKUP) with an _xlfn. prefix in
+    the file format. A bare name — or _xludf., the marker for an
+    unrecognized function — loads as #NAME? in every Excel, which is
+    exactly what the WIP's HGL(25YEAR) tab carried (_xludf.XLOOKUP) and
+    what earlier builder passes wrote (bare XLOOKUP). Assert every stored
+    formula prefixes these names correctly."""
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    bare_res = [re.compile(r"(?<![\w.$])" + fn + r"\(") for fn in ("XLOOKUP",)]
+    problems = []
+    for ws in golden_built.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                v = cell.value
+                txt = v.text if isinstance(v, ArrayFormula) else v
+                if not isinstance(txt, str) or not txt.startswith("="):
+                    continue
+                if "_xludf." in txt:
+                    problems.append(f"{ws.title}!{cell.coordinate} has _xludf.: {txt[:80]!r}")
+                for rx in bare_res:
+                    if rx.search(txt):
+                        problems.append(
+                            f"{ws.title}!{cell.coordinate} has an unprefixed "
+                            f"future function: {txt[:80]!r}"
+                        )
+    assert not problems, (
+        f"{len(problems)} formulas would load as #NAME? (first 5): "
+        + "; ".join(problems[:5])
+    )
+
+
+def test_golden_contains_no_let(golden_built):
+    """The golden must not use LET at all. Excel builds without LET
+    refuse to OPEN a workbook whose stored formulas carry _xlfn.LET
+    (verified on this project's verification machine, which knows
+    XLOOKUP but not LET), and a bare LET is #NAME? on every Excel. The
+    builder inlines expressions instead; guard against LET creeping back
+    in from the WIP or a builder pass."""
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    let_re = re.compile(r"(?<![\w.$])LET\(")
+    problems = []
+    for ws in golden_built.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                v = cell.value
+                txt = v.text if isinstance(v, ArrayFormula) else v
+                if isinstance(txt, str) and txt.startswith("=") and (
+                    "_xlfn.LET" in txt or "_xludf.LET" in txt or let_re.search(txt)
+                ):
+                    problems.append(f"{ws.title}!{cell.coordinate}: {txt[:80]!r}")
+    assert not problems, (
+        f"{len(problems)} formulas use LET, which breaks the workbook on "
+        f"Excel builds without LET (first 5): " + "; ".join(problems[:5])
+    )
