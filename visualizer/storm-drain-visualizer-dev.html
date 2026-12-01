@@ -2425,7 +2425,43 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // Wire a toolbar button
+  // Spec 2026-12-01: export the current project as a calculator-
+  // compatible robust-shape xlsx. Uses the shared xlsx-writer via the
+  // visualizer-side adapter, so a project round-trips cleanly between
+  // the two apps.
+  async function exportCurrentAsXlsx() {
+    if (!state.imported || !state.imported.structures
+        || !state.imported.structures.length) {
+      alert("No project loaded — import a file or pick a sample first.");
+      return;
+    }
+    try {
+      const wb = await window.__xlsxExportAdapter.exportVisualizerAsXlsx(
+        state.imported, window.__xlsxWriter, window.__calcEngine);
+      const buf = XLSX.write(wb, {
+        bookType: "xlsx", type: "buffer", bookSST: true,
+      });
+      const blob = new Blob([buf], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const url = URL.createObjectURL(blob);
+      const base = (state.ui && state.ui.fileName
+        ? state.ui.fileName.replace(/\.(json|xlsx)$/i, "")
+        : "visualizer-project");
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = base + ".xlsx";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      alert("Export failed: " + (err && err.message ? err.message : err));
+      console.error(err);
+    }
+  }
+
+  // Wire the two toolbar buttons (JSON + xlsx)
   (function () {
     const topbar = document.querySelector(".topbar");
     if (!topbar) return;
@@ -2439,6 +2475,15 @@
       }
     }, "export tweaked");
     topbar.appendChild(btn);
+
+    const xlsxBtn = el("button", {
+      type: "button",
+      id: "exportXlsxBtn",
+      style: "margin-left:4px;",
+      title: "Export the current project as a calculator-compatible .xlsx",
+      onclick: () => exportCurrentAsXlsx(),
+    }, "⤓ Export .xlsx");
+    topbar.appendChild(xlsxBtn);
   })();
   // ==== edit-mode: end ====
 
@@ -3211,6 +3256,8 @@
   window.TABLE_4_6 = TABLE_4_6;
   window.SAMPLES = SAMPLES;
   window.renderActiveView = renderActiveView;  // Spec 2026-11-30 Examples view test
+  window.exportCurrentAsXlsx = exportCurrentAsXlsx;  // Spec 2026-12-01 export test
+  window.loadSample = loadSample;  // test convenience
   // One-click handoff: consume a #data= hash before the first render.
   if (importFromHash()) autoLayoutIfNeeded();
   window.addEventListener("hashchange", () => {
