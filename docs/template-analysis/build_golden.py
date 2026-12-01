@@ -918,6 +918,45 @@ def _shift_all_formulas_path_a(wb):
     return count
 
 
+def _fix_downstream_str_type_vlookup_index(wb):
+    """Path A shifts VLOOKUP range endpoints but not their literal column
+    indexes. The Downstream Str Type lookup (VLOOKUP(<to>,$A$10:$AI$98,
+    27,FALSE)) kept its pre-shift index, which now resolves to 'Time in
+    Pipe (min)' instead of 'Str Type (From)' — so K1/K2 missed its DATA
+    row, Hx/Max Hx collapsed to blank, and Control Angle/KB/Str Loss
+    read "-" while the HGL tabs imported zero structure loss. Resolve
+    the index from the row-8 headers (names headers, not column letters).
+    Idempotent: rewrites the index to the same header-resolved value."""
+    sdc = wb["STORM DRAIN COMPS"]
+    hdr_col = {}
+    for c in range(1, 80):
+        v = sdc.cell(row=8, column=c).value
+        if isinstance(v, str) and v.strip():
+            hdr_col.setdefault(v.strip(), c)
+    src_col = hdr_col.get("Str Type (From)")
+    dst_col = hdr_col.get("Downstream Str Type")
+    if not src_col or not dst_col:
+        return 0
+    # VLOOKUP counts its index from the range's first column ($A), so the
+    # index equals the target's 1-based column number.
+    want_idx = src_col
+    fixed = 0
+    for r in range(PIPE_DATA_ROW_START, PIPE_DATA_ROW_END + 1):
+        cell = sdc.cell(row=r, column=dst_col)
+        v = cell.value
+        if not isinstance(v, str) or "VLOOKUP" not in v:
+            continue
+        new_v = re.sub(
+            r"(VLOOKUP\([^,]+,\$A\$\d+:\$[A-Z]{1,3}\$\d+,)(\d+)(?=,)",
+            lambda m: m.group(1) + str(want_idx),
+            v,
+        )
+        if new_v != v:
+            cell.value = new_v
+            fixed += 1
+    return fixed
+
+
 def add_pipe_shape_columns(wb):
     """Spec 7 Path A: insert Pipe Shape / Width / # columns at O/P/Q on
     STORM DRAIN COMPS, right after N (Size/Height). All existing SDC
@@ -1012,6 +1051,11 @@ def add_pipe_shape_columns(wb):
     # to SDC (local or 'STORM DRAIN COMPS'! prefixed). N and O are both
     # < col 15 so they weren't touched by the earlier shift.
     _swap_n_and_o_refs_on_sdc(wb)
+
+    # The Downstream Str Type VLOOKUP's literal index rides above the
+    # ref-shift regexes (a bare number, not a col-letter ref). Fix it after
+    # the physical insert so it counts to the shifted 'Str Type (From)'.
+    _fix_downstream_str_type_vlookup_index(wb)
 
     # Data validation on N (Pipe Shape) — dropdown with 3 options.
     dv_shape = DataValidation(

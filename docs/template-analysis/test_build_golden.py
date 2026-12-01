@@ -1075,3 +1075,37 @@ def test_golden_has_no_reversed_column_ranges(golden_built):
                         f"{ws.title}!{cell.coordinate} has reversed range "
                         f"{m.group('c1')}:{m.group('c2')} in {text!r}"
                     )
+
+
+def test_downstream_str_type_vlookup_index_resolves_to_str_type_column(golden_built):
+    """Path A shifts VLOOKUP range endpoints but not literal column
+    indexes, so Downstream Str Type kept its pre-shift index 27 and read
+    'Time in Pipe (min)' instead of 'Str Type (From)' — K1/K2 missed its
+    DATA row, Hx/Max Hx collapsed, and Control Angle/KB/Str Loss went
+    "-" (the HGL tabs then imported zero structure loss). The index is
+    now rewritten from the row-8 headers; assert it counts to the
+    'Str Type (From)' column."""
+    sdc = golden_built["STORM DRAIN COMPS"]
+    hdr_col = {}
+    for c in range(1, 80):
+        v = sdc.cell(row=8, column=c).value
+        if isinstance(v, str) and v.strip():
+            hdr_col.setdefault(v.strip(), c)
+    src_col = hdr_col["Str Type (From)"]
+    dst_col = hdr_col["Downstream Str Type"]
+    assert src_col and dst_col, "row-8 headers 'Str Type (From)' / 'Downstream Str Type' missing"
+    checked = 0
+    for r in range(10, 99):
+        v = sdc.cell(row=r, column=dst_col).value
+        if not isinstance(v, str) or "VLOOKUP" not in v:
+            continue
+        m = re.search(r"VLOOKUP\([^,]+,\$A\$\d+:\$[A-Z]{1,3}\$\d+,(\d+)", v)
+        assert m, f"SDC Downstream Str Type row {r} lost its VLOOKUP: {v!r}"
+        assert int(m.group(1)) == src_col, (
+            f"SDC Downstream Str Type row {r}: VLOOKUP index {m.group(1)} "
+            f"must count to the 'Str Type (From)' column ({src_col}, "
+            f"{get_column_letter(src_col)}) — the junction-loss chain "
+            f"(K1/K2, Hx, Max Hx, KB, Str Loss) reads garbage otherwise."
+        )
+        checked += 1
+    assert checked > 50, f"only {checked} Downstream Str Type formulas found"
