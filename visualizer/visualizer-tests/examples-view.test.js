@@ -186,3 +186,26 @@ test("junction Hb equals engine kAhFromAngle × Vout²/(2g)", () => {
   assert.ok(node.textContent.includes(Hb.toFixed(3)),
     "engine Hb " + Hb.toFixed(3) + " not in rendered text");
 });
+
+test("switching to the Examples view renders a section per example", () => {
+  const { window } = loadVisualizer();
+  window.state.ui.view = "examples";
+  window.renderActiveView();
+  const host = window.document.getElementById("examplesHost");
+  assert.ok(host, "examplesHost missing");
+  const sections = host.querySelectorAll("[data-example-id]");
+  assert.strictEqual(sections.length,
+    window.__examplesData.EXAMPLES.length,
+    "one section per example");
+});
+
+test("Examples view is hidden when the active view is not 'examples'", () => {
+  const { window } = loadVisualizer();
+  window.state.ui.view = "iso";
+  window.renderActiveView();
+  const host = window.document.getElementById("examplesHost");
+  if (host) {
+    assert.strictEqual(host.style.display, "none",
+      "examplesHost should be display:none when view !== examples");
+  }
+});

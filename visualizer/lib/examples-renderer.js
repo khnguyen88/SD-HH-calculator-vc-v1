@@ -384,6 +384,13 @@
   function renderExamplesView(engine, el, fmt){
     const exs = (window.__examplesData && window.__examplesData.EXAMPLES) || [];
     const wrap = el("section", { id: "examplesView" });
+    wrap.appendChild(el("div", { class: "examples-toolbar" }, [
+      el("h1", { class: "examples-title" }, "Worked Examples — Pipe Hydraulics"),
+      el("button", {
+        class: "btn btn-sm",
+        onclick: () => window.print(),
+      }, "🖨 Print this reference"),
+    ]));
     for (const ex of exs) {
       wrap.appendChild(renderExample(ex, engine, el, fmt));
     }

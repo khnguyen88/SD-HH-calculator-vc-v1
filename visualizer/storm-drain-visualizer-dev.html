@@ -55,6 +55,33 @@
     #printArea .calc-sheet:last-child { page-break-after: auto; border-bottom: none; }
   }
   /* ==== css: end ==== */
+  /* Spec 2026-11-30: Examples view */
+  .example-section { border: 1px solid #ddd; border-radius: 6px;
+    padding: 12px 16px; margin: 0 0 18px 0;
+    page-break-inside: avoid; break-inside: avoid; }
+  .example-title { margin: 0 0 8px 0; font-size: 1.15rem; }
+  .cs-section { margin: 10px 0; }
+  .cs-section-title { margin: 6px 0 4px 0; font-size: 0.95rem;
+    font-weight: 600; color: #333; }
+  .cs-step { font-family: var(--mono, monospace);
+    font-size: 0.85rem; line-height: 1.4; margin: 2px 0; }
+  .cs-step-label { display: inline-block; width: 11rem; color: #444; }
+  .cs-step-body { display: inline; }
+  .cs-note { font-size: 0.85rem; color: #555; margin: 4px 0;
+    font-style: italic; }
+  .cs-table { border-collapse: collapse; margin: 6px 0; font-size: 0.8rem;
+    font-family: var(--mono, monospace); }
+  .cs-table th, .cs-table td { border: 1px solid #ccc; padding: 2px 8px;
+    text-align: right; }
+  .cs-row-picked { background: #fff3cd; font-weight: 600; }
+  .examples-toolbar { display: flex; justify-content: space-between;
+    align-items: baseline; margin: 0 0 12px 0;
+    border-bottom: 2px solid #999; padding-bottom: 8px; }
+  .examples-title { margin: 0; font-size: 1.3rem; }
+  @media print {
+    .examples-toolbar button { display: none; }
+    #examplesHost { padding: 0 !important; height: auto !important; }
+  }
 </style>
 </head>
 <body>
@@ -70,11 +97,12 @@
 <div id="warningBanner" role="status" style="display:none; padding:6px 12px; background:#ffd60a; color:#1a1a1a; font-size:12px; font-family:var(--mono); border-bottom:1px solid #d4a800;"></div>
 <div class="viewframe">
   <div class="tools">
-    <span id="viewToggle" class="seg" role="group" aria-label="View"><button type="button" id="viewSegIso" class="seg-btn active">ISO</button><button type="button" id="viewSegProfile" class="seg-btn">profile</button></span>
+    <span id="viewToggle" class="seg" role="group" aria-label="View"><button type="button" id="viewSegIso" class="seg-btn active">ISO</button><button type="button" id="viewSegProfile" class="seg-btn">profile</button><button type="button" id="viewSegExamples" class="seg-btn">Examples</button></span>
     <span id="tr55Toggle" style="margin-left: 16px; cursor:pointer; display:none;">[TR-55 | off]</span>
     <span style="margin-left: 16px">cursor: <span id="cursorLabel" class="num">(none)</span></span>
   </div>
   <svg id="viewSvg" preserveAspectRatio="xMidYMid meet"></svg>
+  <div id="examplesHost" style="display:none; padding: 16px 20px; overflow: auto; height: 100%;"></div>
 </div>
 <div class="ledger" id="ledger"></div>
 </div>
@@ -1677,24 +1705,41 @@
 
   function renderActiveView() {
     const svg = document.getElementById("viewSvg");
-    if (!svg) return;
-    if (state.ui.view === "iso") {
-      renderIso(svg, state);
+    const examplesHost = document.getElementById("examplesHost");
+    if (state.ui.view === "examples") {
+      if (svg) svg.style.display = "none";
+      if (examplesHost) {
+        examplesHost.style.display = "";
+        examplesHost.innerHTML = "";
+        const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : "—");
+        const node = window.__examplesRenderer.renderExamplesView(
+          window.__calcEngine, el, fmt);
+        examplesHost.appendChild(node);
+      }
     } else {
-      // Build ledger from current path (or empty) and annotate for the active HGL method.
-      const path = (state.imported && state.cursor && state.cursor.pathStack && state.cursor.pathStack.length)
-        ? state.cursor.pathStack
-        : (state.imported && state.imported.outfall && state.imported.outfall.structureId
-            ? [state.imported.outfall.structureId] : []);
-      const rows = buildLedger(path, state, state.imported ? state.imported.kbTable : null, state.ui.hglMethod);
-      const annotated = annotateLedgerHgl(rows, state, state.ui.hglMethod);
-      renderProfile(svg, state, annotated);
+      if (examplesHost) examplesHost.style.display = "none";
+      if (svg) svg.style.display = "";
+      if (!svg) return;
+      if (state.ui.view === "iso") {
+        renderIso(svg, state);
+      } else {
+        // Build ledger from current path (or empty) and annotate for the active HGL method.
+        const path = (state.imported && state.cursor && state.cursor.pathStack && state.cursor.pathStack.length)
+          ? state.cursor.pathStack
+          : (state.imported && state.imported.outfall && state.imported.outfall.structureId
+              ? [state.imported.outfall.structureId] : []);
+        const rows = buildLedger(path, state, state.imported ? state.imported.kbTable : null, state.ui.hglMethod);
+        const annotated = annotateLedgerHgl(rows, state, state.ui.hglMethod);
+        renderProfile(svg, state, annotated);
+      }
     }
     // Update toolbar indicator
     const segIso = document.getElementById("viewSegIso");
     const segProfile = document.getElementById("viewSegProfile");
+    const segExamples = document.getElementById("viewSegExamples");
     if (segIso) segIso.classList.toggle("active", state.ui.view === "iso");
-    if (segProfile) segProfile.classList.toggle("active", state.ui.view !== "iso");
+    if (segProfile) segProfile.classList.toggle("active", state.ui.view === "profile");
+    if (segExamples) segExamples.classList.toggle("active", state.ui.view === "examples");
   }
 
   function toggleView() {
@@ -3110,8 +3155,10 @@
   };
   const segIso = document.getElementById("viewSegIso");
   const segProfile = document.getElementById("viewSegProfile");
+  const segExamples = document.getElementById("viewSegExamples");
   if (segIso) segIso.addEventListener("click", () => setView("iso"));
   if (segProfile) segProfile.addEventListener("click", () => setView("profile"));
+  if (segExamples) segExamples.addEventListener("click", () => setView("examples"));
   const tr55Label = document.getElementById("tr55Toggle");
   if (tr55Label) tr55Label.addEventListener("click", () => toggleTr55());
   document.getElementById("fileInput").addEventListener("change", async (ev) => {
@@ -3135,6 +3182,7 @@
   window.KB_SEED = KB_SEED;
   window.TABLE_4_6 = TABLE_4_6;
   window.SAMPLES = SAMPLES;
+  window.renderActiveView = renderActiveView;  // Spec 2026-11-30 Examples view test
   // One-click handoff: consume a #data= hash before the first render.
   if (importFromHash()) autoLayoutIfNeeded();
   window.addEventListener("hashchange", () => {
