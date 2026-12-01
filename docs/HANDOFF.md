@@ -724,6 +724,18 @@ Cleared on 2026-11-30:
   contract (6 fields) unchanged — 7c is strictly additive. Methodology
   doc gains §3.1. Spec:
   `docs/superpowers/specs/2026-11-28-spec7c-partial-flow-display-design.md`.
+- **Chain B landed: Visualizer Examples view.** Seven walkthroughs
+  (six shape × barrel combinations plus a two-inflow junction) in a
+  dedicated top-level view with equation → substituted → result for
+  every step. All numbers come from `window.__calcEngine` — no local
+  arithmetic in the renderer. Circular examples carry an inline 7-row
+  DATA2 slice computed from `partialFlowCircular`; the junction
+  renders an SVG k_Ah curve from `kAhFromAngle` with the picked
+  deflection marked. New lib modules: `visualizer/lib/examples-data.js`,
+  `visualizer/lib/examples-renderer.js` (per the multi-file-dev /
+  single-file-built preference). 17 new tests. Spec:
+  `docs/superpowers/specs/2026-11-30-visualizer-examples-view-design.md`.
+  Plan: `docs/superpowers/plans/2026-11-30-visualizer-examples-view.md`.
 
 Still open:
 

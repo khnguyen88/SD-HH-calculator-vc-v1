@@ -188,6 +188,9 @@ elevation in every existing project file and is deliberately out of scope here.
 the calculator dev HTML; `renderPartialFlowBlock` in the visualizer dev HTML; the `AW..BG` block on
 `STORM DRAIN COMPS` with `DATA2` as the lookup table.
 
+Live worked examples of this derivation, across all shape × barrel combinations plus a two-inflow
+junction (controlling-angle k_Ah + Hb), are in the Visualizer's **Examples** view.
+
 ---
 
 ## 4. Friction Loss
