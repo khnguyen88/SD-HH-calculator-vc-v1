@@ -707,6 +707,23 @@ Cleared on 2026-11-30:
   unchanged at `68fc63b`. `qaqc-fixture-broken.xlsx` regenerated
   against the BM/BN golden; 104/104 still pass. Spec:
   `docs/superpowers/specs/2026-11-30-dim-defaulting-design.md`.
+- **Spec 7c (partial-flow display) landed.** 8-task chain executed on
+  main (`893eca7..aba0173`). Adds exact circular closed-form solve
+  (`partialFlowCircular`, `solvePartialFlow`) and structured step
+  formatter (`partialFlowSteps`, `partialFlowMethodLabel`) to
+  `calc-engine.js`. Calculator gains section 6 of the formulas
+  reference, a per-reach `buildPartialFlowDetailSheet`, and a
+  partial-flow block on each `buildHglRowSheet` next to Vout.
+  Visualizer gains `renderPartialFlowBlock` on every expanded `kind:
+  "hf"` row, reading from the shared engine so the two apps cannot
+  disagree. Template: row-8 `D` relabelled `D (in)`, the spare column
+  carries `(spare)`, and `EQUATIONS + INSTRUCTIONS` gains a
+  derivation section; the existing `AW..BG` chain + 178 DATA2
+  VLOOKUPs are pinned by 13 new pytests. Cross-surface closed-form
+  vs DATA2 agreement verified to 2×10⁻³. `calcPipeRow`'s return
+  contract (6 fields) unchanged — 7c is strictly additive. Methodology
+  doc gains §3.1. Spec:
+  `docs/superpowers/specs/2026-11-28-spec7c-partial-flow-display-design.md`.
 
 Still open:
 
