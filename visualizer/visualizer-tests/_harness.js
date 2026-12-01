@@ -10,6 +10,8 @@ const CALC_ENGINE_PATH = path.join(__dirname, "..", "..",
   "drainage-calculator", "lib", "calc-engine.js");
 const EXAMPLES_DATA_PATH = path.join(__dirname, "..", "lib", "examples-data.js");
 const EXAMPLES_RENDERER_PATH = path.join(__dirname, "..", "lib", "examples-renderer.js");
+const REFERENCES_DATA_PATH = path.join(__dirname, "..", "lib", "references-data.js");
+const REFERENCES_RENDERER_PATH = path.join(__dirname, "..", "lib", "references-renderer.js");
 
 function loadVisualizer(extraHeadScripts, opts) {
   opts = opts || {};
@@ -45,6 +47,18 @@ function loadVisualizer(extraHeadScripts, opts) {
   html = html.replace(
     /<script src="\.\/lib\/examples-renderer\.js"><\/script>/,
     () => "<script>\n" + examplesRendererSrc + "\n</script>"
+  );
+
+  // 2026-12-01: references-data + references-renderer.
+  const referencesDataSrc = fs.readFileSync(REFERENCES_DATA_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\/lib\/references-data\.js"><\/script>/,
+    () => "<script>\n" + referencesDataSrc + "\n</script>"
+  );
+  const referencesRendererSrc = fs.readFileSync(REFERENCES_RENDERER_PATH, "utf8");
+  html = html.replace(
+    /<script src="\.\/lib\/references-renderer\.js"><\/script>/,
+    () => "<script>\n" + referencesRendererSrc + "\n</script>"
   );
 
   const dom = new JSDOM(html, {

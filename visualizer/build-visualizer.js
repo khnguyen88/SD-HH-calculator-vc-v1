@@ -16,6 +16,8 @@ const SHAPE_READER = path.join(ROOT, "..", "drainage-calculator", "lib", "xlsx-s
 const CALC_ENGINE = path.join(ROOT, "..", "drainage-calculator", "lib", "calc-engine.js");
 const EXAMPLES_DATA = path.join(ROOT, "lib", "examples-data.js");
 const EXAMPLES_RENDERER = path.join(ROOT, "lib", "examples-renderer.js");
+const REFERENCES_DATA = path.join(ROOT, "lib", "references-data.js");
+const REFERENCES_RENDERER = path.join(ROOT, "lib", "references-renderer.js");
 const SENTINEL = "<!-- SHEETJS -->";
 
 function build() {
@@ -91,6 +93,31 @@ function build() {
     () => "<script>\n/* ==== examples-renderer (inlined by build-visualizer.js) ==== */\n"
         + examplesRendererSrc
         + "\n/* ==== end examples-renderer ==== */\n</script>"
+  );
+
+  // Spec: 2026-12-01 References & Lookup Tables.
+  const referencesDataSrc = fs.readFileSync(REFERENCES_DATA, "utf8");
+  const referencesDataRe = /<!--\s*REFERENCES_DATA_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\/lib\/references-data\.js"><\/script>/;
+  if (!referencesDataRe.test(out)) {
+    throw new Error("REFERENCES_DATA_PLACEHOLDER marker not found in dev HTML");
+  }
+  out = out.replace(
+    referencesDataRe,
+    () => "<script>\n/* ==== references-data (inlined by build-visualizer.js) ==== */\n"
+        + referencesDataSrc
+        + "\n/* ==== end references-data ==== */\n</script>"
+  );
+
+  const referencesRendererSrc = fs.readFileSync(REFERENCES_RENDERER, "utf8");
+  const referencesRendererRe = /<!--\s*REFERENCES_RENDERER_PLACEHOLDER\s*-->[\s\S]*?<script src="\.\/lib\/references-renderer\.js"><\/script>/;
+  if (!referencesRendererRe.test(out)) {
+    throw new Error("REFERENCES_RENDERER_PLACEHOLDER marker not found in dev HTML");
+  }
+  out = out.replace(
+    referencesRendererRe,
+    () => "<script>\n/* ==== references-renderer (inlined by build-visualizer.js) ==== */\n"
+        + referencesRendererSrc
+        + "\n/* ==== end references-renderer ==== */\n</script>"
   );
 
   fs.writeFileSync(OUT, out, "utf8");
