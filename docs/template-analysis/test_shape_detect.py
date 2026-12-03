@@ -7,8 +7,8 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).parent
-WIP = HERE.parent / "template_basic.xlsx"
-GOLDEN = HERE.parent / "template_advanced.xlsx"
+WIP = HERE.parent / "calc-templates" / "template_basic.xlsx"
+GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 ROBUST = HERE / "fixtures" / "robust_minimal.xlsx"
 
 

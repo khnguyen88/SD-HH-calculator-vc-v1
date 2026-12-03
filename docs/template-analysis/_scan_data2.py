@@ -15,8 +15,8 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).parent
-TARGETS = [HERE.parent / "template_basic.xlsx",
-           HERE.parent / "template_advanced.xlsx"]
+TARGETS = [HERE.parent / "calc-templates" / "template_basic.xlsx",
+           HERE.parent / "calc-templates" / "template_advanced.xlsx"]
 
 # DATA2 absolute or relative references, column-aware.
 # Matches: DATA2!A2, DATA2!$A$2:$D$101, 'DATA2'!A2, DATA2!A:A, etc.

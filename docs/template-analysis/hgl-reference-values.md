@@ -2,7 +2,7 @@
 
 Snapshot of the cached computed values from `docs/template_wip_new_pre-repair.xlsx` as of the last time Excel saved the file. Use this as a baseline to verify any downstream edits (repair.py, build_golden.py, or user edits) do not change what Excel computes for the same input data.
 
-**How to verify:** open `docs/template_basic.xlsx` in Excel, press Ctrl+Alt+F9 to force full recompute, then compare G/K/M columns row-by-row against the HGL table below. Divergences point at a regression. Expected: identical values (formulas have been preserved verbatim through every repair / Spec-2 edit).
+**How to verify:** open `docs/calc-templates/template_basic.xlsx` in Excel, press Ctrl+Alt+F9 to force full recompute, then compare G/K/M columns row-by-row against the HGL table below. Divergences point at a regression. Expected: identical values (formulas have been preserved verbatim through every repair / Spec-2 edit).
 
 **HGL(25YEAR) is intentionally omitted.** The pre-repair cache for that sheet is all `#REF!` because Spec 1 R1 rebuilt its broken columns. For 25-year values, the current WIP (post-R1) is itself the reference going forward.
 

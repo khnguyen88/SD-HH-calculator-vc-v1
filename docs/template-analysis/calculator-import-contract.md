@@ -5,9 +5,9 @@
 Specifies how the HTML calculator (and the companion visualizer) read from and
 write to the two xlsx shapes shipped by this project:
 
-- **Latest sample template** — `docs/template_basic.xlsx` (Spec-1 repaired
+- **Latest sample template** — `docs/calc-templates/template_basic.xlsx` (Spec-1 repaired
   WIP; 16 sheets; no `Config` sheet).
-- **Golden template** — `docs/template_advanced.xlsx` (Spec-2 output; 17 sheets
+- **Golden template** — `docs/calc-templates/template_advanced.xlsx` (Spec-2 output; 17 sheets
   with `Config` last).
 
 Spec 3 is the first consumer of this contract. Spec 2 ships the contract as a

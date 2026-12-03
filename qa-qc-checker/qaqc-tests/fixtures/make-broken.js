@@ -23,7 +23,7 @@ const path = require("path");
 const XLSX = require("xlsx");
 
 const REPO = path.resolve(__dirname, "../../..");
-const SRC = path.join(REPO, "docs", "template_advanced.xlsx");
+const SRC = path.join(REPO, "docs", "calc-templates", "template_advanced.xlsx");
 const OUT = path.join(__dirname, "qaqc-fixture-broken.xlsx");
 
 const DEFECTS = [

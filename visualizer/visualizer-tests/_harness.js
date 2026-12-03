@@ -38,7 +38,7 @@ function loadVisualizer(extraHeadScripts, opts) {
 
   // 2026-12-01: golden-template B64 + xlsx-writer + xlsx-export-adapter.
   const goldenBytes = fs.readFileSync(
-    path.join(__dirname, "..", "..", "docs", "template_advanced.xlsx")
+    path.join(__dirname, "..", "..", "docs", "calc-templates", "template_advanced.xlsx")
   );
   const goldenB64 = goldenBytes.toString("base64");
   html = html.replace(

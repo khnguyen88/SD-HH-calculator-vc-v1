@@ -1,6 +1,6 @@
 # Shared pytest fixtures for the template-analysis test suite.
 #
-# Spec-1 context: repair.py INTENTIONALLY overwrites template_basic.xlsx
+# Spec-1 context: repair.py INTENTIONALLY overwrites calc-templates/template_basic.xlsx
 # (that's the contract Spec-1 tests verify). That side effect makes the WIP
 # file unsafe to read concurrently.
 #
@@ -22,11 +22,11 @@ import pytest
 HERE = Path(__file__).parent
 REPAIR = HERE / "repair.py"
 BUILD_GOLDEN = HERE / "build_golden.py"
-WIP = HERE.parent / "template_basic.xlsx"
+WIP = HERE.parent / "calc-templates" / "template_basic.xlsx"
 BACKUP = HERE.parent / "template-archive" / "template_wip_new_pre-repair.xlsx"
-GOLDEN = HERE.parent / "template_advanced.xlsx"
+GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 
-# Expected SHA-256 of docs/template_basic.xlsx on disk at session start.
+# Expected SHA-256 of docs/calc-templates/template_basic.xlsx on disk at session start.
 # Drift signal only: if the snapshot's SHA differs from this value the
 # session emits a warning and continues. Update this value in the same
 # commit that intentionally changes WIP.

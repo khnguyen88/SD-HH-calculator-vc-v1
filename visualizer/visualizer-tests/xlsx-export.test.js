@@ -92,12 +92,12 @@ test("visualizer export round-trips through the shape reader", async () => {
     "viz pipe fromId set drifted on round-trip");
 });
 
-test("visualizer reads docs/template_advanced.xlsx without errors", () => {
+test("visualizer reads docs/calc-templates/template_advanced.xlsx without errors", () => {
   const { window } = loadVisualizer({ XLSX });
   const path = require("path");
   const fs = require("fs");
   const goldenBytes = fs.readFileSync(
-    path.join(__dirname, "..", "..", "docs", "template_advanced.xlsx"));
+    path.join(__dirname, "..", "..", "docs", "calc-templates", "template_advanced.xlsx"));
   const wb = window.XLSX.read(goldenBytes, { type: "buffer" });
   const reader = window.__xlsxShapeReader;
   // Golden is simple-shape (no Outlet Structures sheet) — see the

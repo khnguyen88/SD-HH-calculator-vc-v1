@@ -1,8 +1,8 @@
 # WIP Template Analysis
 
-Per-tab analysis of `docs/template_basic.xlsx` — the new "legacy" reference template for PG / MoCo / DC storm-drain design. Produced as Spec 1 of the three-part series (audit → golden template → calculator compatibility). See `docs/superpowers/specs/2026-11-25-template-wip-audit-design.md` for the design.
+Per-tab analysis of `docs/calc-templates/template_basic.xlsx` — the new "legacy" reference template for PG / MoCo / DC storm-drain design. Produced as Spec 1 of the three-part series (audit → golden template → calculator compatibility). See `docs/superpowers/specs/2026-11-25-template-wip-audit-design.md` for the design.
 
-> **Golden template:** `docs/template_advanced.xlsx` is the Spec-2 output produced by `build_golden.py` from the WIP. It carries a new `Config` sheet (tab 17) with three project-level toggles that Spec 3's calculator/visualizer read on import. See `calculator-import-contract.md`.
+> **Golden template:** `docs/calc-templates/template_advanced.xlsx` is the Spec-2 output produced by `build_golden.py` from the WIP. It carries a new `Config` sheet (tab 17) with three project-level toggles that Spec 3's calculator/visualizer read on import. See `calculator-import-contract.md`.
 
 ## Dependency diagram
 
@@ -75,8 +75,8 @@ STORM DRAIN COMPS is the hub for pipe-level data. C_FACTOR is the hub for runoff
 ## Scripts
 
 - `extract.py` — Pass A automated JSON dump. Committed output: `pass_a.json`.
-- `repair.py` — applies R1–R5 from the Spec-1 design doc. Reads `../template_wip_new_pre-repair.xlsx`, writes `../template_basic.xlsx`.
-- `build_golden.py` — Spec-2 builder. Reads `../template_basic.xlsx` (SHA-pinned in `conftest.py`), applies six Edits (Config sheet, junction-angle toggle, HGL clearance checks, hglMethod stamp, C_FACTOR Table 3-3 Tc lookup, EQUATIONS annotation), writes `../template_advanced.xlsx`.
+- `repair.py` — applies R1–R5 from the Spec-1 design doc. Reads `../template-archive/template_wip_new_pre-repair.xlsx`, writes `../calc-templates/template_basic.xlsx`.
+- `build_golden.py` — Spec-2 builder. Reads `../calc-templates/template_basic.xlsx` (SHA-pinned in `conftest.py`), applies six Edits (Config sheet, junction-angle toggle, HGL clearance checks, hglMethod stamp, C_FACTOR Table 3-3 Tc lookup, EQUATIONS annotation), writes `../calc-templates/template_advanced.xlsx`.
 - `test_extract.py`, `test_repair.py`, `test_build_golden.py` — pytest suites. Run `python -m pytest` from this directory.
 
 ## Contracts

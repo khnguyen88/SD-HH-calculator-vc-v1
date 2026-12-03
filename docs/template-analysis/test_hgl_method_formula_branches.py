@@ -12,7 +12,7 @@ import openpyxl
 from openpyxl.worksheet.formula import ArrayFormula
 
 HERE = Path(__file__).parent
-GOLDEN = HERE.parent / "template_advanced.xlsx"
+GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 
 
 def _formula_text(v):

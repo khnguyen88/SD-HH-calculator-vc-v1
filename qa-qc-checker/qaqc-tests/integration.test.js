@@ -49,7 +49,7 @@ const GOLDEN_BASELINE_FAILS = [];
 
 test("the golden template produces no fails", async () => {
   const { run } = await checkFile(
-    path.join(REPO, "docs", "template_advanced.xlsx"));
+    path.join(REPO, "docs", "calc-templates", "template_advanced.xlsx"));
   assert.deepStrictEqual(ids(run, "fail"), GOLDEN_BASELINE_FAILS,
     "A clean reference file must not produce any fails. A new entry here is "
     + "either a real template defect, a new rule that misfires, or a threshold "
@@ -61,7 +61,7 @@ test("the golden template's multiple outfalls produce a GEO-010 warn", async () 
   // open water via blank-To pipes). This is a valid pattern; GEO-010 warns
   // so a reviewer can confirm these were intended as one submittal or split.
   const { run } = await checkFile(
-    path.join(REPO, "docs", "template_advanced.xlsx"));
+    path.join(REPO, "docs", "calc-templates", "template_advanced.xlsx"));
   const geo010 = Array.from(run.findings).filter((f) => f.ruleId === "GEO-010");
   assert.equal(geo010.length, 1);
   assert.equal(geo010[0].severity, "warn");
@@ -69,7 +69,7 @@ test("the golden template's multiple outfalls produce a GEO-010 warn", async () 
 
 test("the golden template is read without crashing and has pipes", async () => {
   const { model } = await checkFile(
-    path.join(REPO, "docs", "template_advanced.xlsx"));
+    path.join(REPO, "docs", "calc-templates", "template_advanced.xlsx"));
   // The reader labels this template "simple" shape; the column map is in
   // xlsx-shape-reader.readSimpleWorkbook. If model.pipes.length is zero,
   // the STORM DRAIN COMPS column map has drifted.
@@ -135,7 +135,7 @@ test("every planted-defect fail names a target and cites a source", async () => 
 
 test("a legacy in-progress template does not crash and degrades INT-* to info", async () => {
   const { run } = await checkFile(
-    path.join(REPO, "docs", "template_basic.xlsx"));
+    path.join(REPO, "docs", "calc-templates", "template_basic.xlsx"));
   const intFindings = Array.from(run.findings).filter(
     (f) => f.ruleId.startsWith("INT-"));
   assert.ok(intFindings.length > 0,
@@ -155,7 +155,7 @@ test("the legacy WIP reads correct inverts — no false GEO-001", async () => {
   // The reader now resolves columns from the STORM DRAIN COMPS row-8
   // headers, so both template layouts read at their own letters.
   const { model, run } = await checkFile(
-    path.join(REPO, "docs", "template_basic.xlsx"));
+    path.join(REPO, "docs", "calc-templates", "template_basic.xlsx"));
   const pipe = model.pipes.find((p) => p.fromId === "I-3" && p.toId === "MH-4");
   assert.ok(pipe, "I-3→MH-4 pipe not found in the WIP read");
   assert.ok(Number(pipe.usInvert) > Number(pipe.dsInvert),
@@ -193,8 +193,8 @@ test("every rule in the catalog reports on at least one real file", async () => 
   const all = Array.from(R.rules).concat(Array.from(R.OVERLAYS.pgco))
     .map((r) => r.id);
   const files = [
-    "docs/template_advanced.xlsx",
-    "docs/template_basic.xlsx",
+    "docs/calc-templates/template_advanced.xlsx",
+    "docs/calc-templates/template_basic.xlsx",
   ];
   const seen = new Set();
   for(const rel of files){

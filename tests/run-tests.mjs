@@ -1307,7 +1307,7 @@ test("partialFlowCircular is exact at half full", () => {
 });
 
 test("partialFlowCircular reproduces the DATA2 table to its own resolution", () => {
-  // Three rows read from docs/template_advanced.xlsx DATA2 (y/do, AR^2/3/do^8/3, A/do2).
+  // Three rows read from docs/calc-templates/template_advanced.xlsx DATA2 (y/do, AR^2/3/do^8/3, A/do2).
   // DATA2 row 1 holds the headers; data is rows 2-101. Tolerance 2e-3 is
   // DATA2's own 4-decimal rounding, not slack — tighten only if DATA2 is
   // regenerated at higher resolution.

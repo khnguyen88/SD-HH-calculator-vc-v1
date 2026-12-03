@@ -519,7 +519,7 @@ Cross-check: half-full should give exactly half the full area, and full area is
 
 | What | Where |
 |---|---|
-| The table | `docs/template_advanced.xlsx`, sheet `DATA2`, `A1:C101` |
+| The table | `docs/calc-templates/template_advanced.xlsx`, sheet `DATA2`, `A1:C101` |
 | The lookup chain | same workbook, `STORM DRAIN COMPS`, columns `AW`–`BF`, rows 10–98 |
 | Equivalent diameter | same sheet, column `BK` |
 | True per-shape area | same sheet, column `BI` |

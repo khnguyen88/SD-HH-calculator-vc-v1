@@ -3,8 +3,8 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).parent
-WIP = HERE.parent / "template_basic.xlsx"
-GOLDEN = HERE.parent / "template_advanced.xlsx"
+WIP = HERE.parent / "calc-templates" / "template_basic.xlsx"
+GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 
 
 def read_simple_pipes_py(wb):

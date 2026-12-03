@@ -68,11 +68,11 @@ test("calculator robust export round-trips through the shape reader", async () =
     "pipe fromId set drifted between calc export and shape reader");
 });
 
-test("calculator reads docs/template_advanced.xlsx without errors", () => {
+test("calculator reads docs/calc-templates/template_advanced.xlsx without errors", () => {
   // Golden template is simple-shape (no 'Outlet Structures' sheet) by design;
   // detectShape returns 'simple'. readSimpleWorkbook must read it cleanly.
   const goldenBytes = readFileSync(
-    new URL("../docs/template_advanced.xlsx", import.meta.url));
+    new URL("../docs/calc-templates/template_advanced.xlsx", import.meta.url));
   const wb = XLSX_NODE.read(goldenBytes, { type: "buffer" });
   const reader = window.__xlsxShapeReader;
   assert.strictEqual(reader.detectShape(wb), "simple",

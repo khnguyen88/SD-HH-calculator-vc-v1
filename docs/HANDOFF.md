@@ -1,6 +1,13 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-12-01. The 2026-11-30/12-01 session landed Chain C
+Last updated: 2026-12-03. Both calc templates were moved out of `docs/` into
+`docs/calc-templates/` this session (one-commit sweep of all code, test, and
+prose references). New authoritative paths: `docs/calc-templates/template_advanced.xlsx`
+(advanced / golden; build_golden.py output) and `docs/calc-templates/template_basic.xlsx`
+(basic / WIP; build_golden.py source). Internal `__TEMPLATE_GOLDEN_B64`
+identifiers unchanged by design.
+
+Previous session (2026-12-01): landed Chain C
 (xlsx export parity), the Examples/References views, the bburg→g-town
 rename, and closed the dirty-file root causes; see
 `docs/SESSION-MEMO-2026-12-01.md`. The 2026-12-01 follow-up re-sourced the
@@ -11,8 +18,7 @@ shapes; the build_golden.py output) and `docs/template_wip_new.xlsx` →
 `docs/template_basic.xlsx` (simple circular pipes; the build_golden.py
 source). All code/test/doc references swept; historical archive snapshots
 (`*_pre-repair.xlsx`, `*_temp.xlsx`) and dated superpowers specs/plans keep
-their original names. Internal `__TEMPLATE_GOLDEN_B64` identifiers are
-unchanged by design. `main` has unpushed commits ahead of `origin/main`
+their original names. `main` has unpushed commits ahead of `origin/main`
 (run `git log --oneline origin/main..main` for the current list). Recent
 additions on `main` since the last push: HGL(25YEAR) blank-row guards,
 future-function prefix normalization, WIP Excel re-save + SHA pin, QA/QC
@@ -485,7 +491,7 @@ cd qa-qc-checker/qaqc-tests && npm test       # => 104 pass / 0 fail
 cd docs/template-analysis && python -m pytest  # => 128 passed / 5 skipped
 
 # After running the Python + Node suites, the working tree stays clean:
-git status --porcelain docs/template-analysis/pass_a.json docs/template_basic.xlsx
+git status --porcelain docs/template-analysis/pass_a.json docs/calc-templates/template_basic.xlsx
 # must be empty
 git status --porcelain qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xlsx
 # must be empty
@@ -493,7 +499,7 @@ git status --porcelain qa-qc-checker/qaqc-tests/fixtures/qaqc-fixture-broken.xls
 
 The pytest run emits a `WIP SHA drift at session start` warning. That is
 expected and pre-existing: the Spec-1 fixtures rewrite
-`docs/template_basic.xlsx` in place during the session. The
+`docs/calc-templates/template_basic.xlsx` in place during the session. The
 session-teardown restore added 2026-11-30 brings WIP back to its
 on-disk-pre-session bytes, so `git status --porcelain` for WIP is empty
 after `pytest` exits.
@@ -540,11 +546,11 @@ so in the commit message. A re-recorded baseline is a deleted test.
    Fix any hit by **moving the identifier into the engine**, never by adding a
    `window.` prefix.
 4. **The pre-existing pytest `UserWarning` about WIP SHA drift is expected.**
-   It traces to the dirty `docs/template_basic.xlsx`, not to your change.
+   It traces to the dirty `docs/calc-templates/template_basic.xlsx`, not to your change.
 
 ### Leave these alone
 
-`docs/template-analysis/pass_a.json`, `docs/template_basic.xlsx` and the
+`docs/template-analysis/pass_a.json`, `docs/calc-templates/template_basic.xlsx` and the
 untracked `docs/template_golden_temp.xlsx` have been dirty for several sessions
 and are someone's in-progress work. Never stage, revert or clean them.
 

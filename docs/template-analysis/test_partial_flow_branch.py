@@ -13,7 +13,7 @@ from pathlib import Path
 import openpyxl
 
 HERE = Path(__file__).parent
-GOLDEN = HERE.parent / "template_advanced.xlsx"
+GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 
 
 def _load():
