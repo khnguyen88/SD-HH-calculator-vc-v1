@@ -1187,3 +1187,29 @@ def test_golden_contains_no_let(golden_built):
         f"{len(problems)} formulas use LET, which breaks the workbook on "
         f"Excel builds without LET (first 5): " + "; ".join(problems[:5])
     )
+
+
+# ---------------------------------------------------------------------------
+# Transition checks: three SDC columns at BO/BP/BQ (spec 2026-12-03)
+# ---------------------------------------------------------------------------
+
+def test_golden_has_transition_check_columns(golden_built):
+    """build_golden.py must add the three transition-check columns at
+    BO/BP/BQ after its existing enrichment edits."""
+    sdc = golden_built["STORM DRAIN COMPS"]
+    assert sdc["BO8"].value == "Crown Drop (ft)"
+    assert sdc["BP8"].value == "Invert Drop (ft)"
+    assert sdc["BQ8"].value == "Transition Status"
+    bo10 = sdc["BO10"].value
+    assert isinstance(bo10, str) and bo10.startswith("=")
+    assert "T10" in bo10 and "MATCH(B10" in bo10
+
+
+def test_golden_transition_cf_rules_present(golden_built):
+    sdc = golden_built["STORM DRAIN COMPS"]
+    cf = sdc.conditional_formatting
+    bq_count = sum(
+        1 for key in cf._cf_rules
+        if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
+    )
+    assert bq_count >= 1, "no CF entries on BQ"
