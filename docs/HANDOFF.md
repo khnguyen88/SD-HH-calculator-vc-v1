@@ -12,10 +12,13 @@ shapes; the build_golden.py output) and `docs/template_wip_new.xlsx` →
 source). All code/test/doc references swept; historical archive snapshots
 (`*_pre-repair.xlsx`, `*_temp.xlsx`) and dated superpowers specs/plans keep
 their original names. Internal `__TEMPLATE_GOLDEN_B64` identifiers are
-unchanged by design. `main` is **9 commits ahead of `origin/main`**
-(f27dd0b..a7f6007: HGL(25YEAR) guards, future-fn normalization, WIP pin,
-fixture regen, the rename commit 0fb63c1, and this handoff update) — not
-yet pushed. Earlier context: the 2026-11-30 second pass patched
+unchanged by design. `main` has unpushed commits ahead of `origin/main`
+(run `git log --oneline origin/main..main` for the current list). Recent
+additions on `main` since the last push: HGL(25YEAR) blank-row guards,
+future-function prefix normalization, WIP Excel re-save + SHA pin, QA/QC
+defect-fixture regen, and the template rename (`0fb63c1`:
+`template_golden` → `template_advanced`, `template_wip_new` →
+`template_basic`). Not yet pushed. Earlier context: the 2026-11-30 second pass patched
 several regressions and pre-existing template bugs surfaced by
 Spec 7b Path A column insertion — commits
 `d33d946` (sheet3 metadata shifter + materialization fixes),
