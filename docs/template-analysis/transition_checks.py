@@ -64,6 +64,46 @@ def _invert_drop_formula(column_map, row):
     return f'=IFERROR({ds}{row}-{outbound},"")'
 
 
+# Thresholds — must match T.invertDropMinWarnFt / T.invertDropMinFailFt
+# in qa-qc-checker/lib/qaqc-rules.js. If these change, update both
+# surfaces plus docs/template-analysis/qaqc-rule-citations.md.
+INVERT_DROP_WARN_FT = 0.2
+INVERT_DROP_FAIL_FT = 0.1
+
+
+def _status_formula(column_map, row):
+    """Generate the Transition Status formula for one data row.
+
+    Reads BO{r} (crown drop) and BP{r} (invert drop) and emits:
+      - ""                                            on outfall (BP is "")
+      - "FAIL: drop X < 0.1 ft[; crown rises Y ft]"   drop < 0.1
+      - "warn: drop X < 0.2 ft[; crown rises Y ft]"   0.1 <= drop < 0.2
+      - "warn: crown rises Y ft"                      drop OK, crown < 0
+      - "OK"                                          both OK
+    """
+    crown_col, drop_col, _ = _cols_after(column_map["newStartCol"])
+    bo = f"{crown_col}{row}"
+    bp = f"{drop_col}{row}"
+    drop_piece = (
+        f'IF({bp}<{INVERT_DROP_FAIL_FT},'
+        f'"FAIL: drop "&TEXT({bp},"0.00")&" < 0.1 ft",'
+        f'IF({bp}<{INVERT_DROP_WARN_FT},'
+        f'"warn: drop "&TEXT({bp},"0.00")&" < 0.2 ft",""))'
+    )
+    crown_piece = (
+        f'IF({bo}<0,'
+        f'"; crown rises "&TEXT(-{bo},"0.00")&" ft","")'
+    )
+    combined = f'({drop_piece})&({crown_piece})'
+    return (
+        f'=IF(NOT(ISNUMBER({bp})),"",'
+        f'IF(AND({bp}>={INVERT_DROP_WARN_FT},{bo}>=0),"OK",'
+        f'IF(LEFT({combined},2)="; ",'
+        f'"warn: crown rises "&TEXT(-{bo},"0.00")&" ft",'
+        f'{combined})))'
+    )
+
+
 def insert_transition_check_columns(sheet, column_map):
     """Insert the three columns into sheet. column_map must contain
     'fromId', 'toId', 'height', 'usInvert', 'dsInvert', and
@@ -75,3 +115,4 @@ def insert_transition_check_columns(sheet, column_map):
     for r in range(DATA_ROW_FIRST, DATA_ROW_LAST + 1):
         sheet[f"{crown_col}{r}"] = _crown_drop_formula(column_map, r)
         sheet[f"{drop_col}{r}"] = _invert_drop_formula(column_map, r)
+        sheet[f"{status_col}{r}"] = _status_formula(column_map, r)

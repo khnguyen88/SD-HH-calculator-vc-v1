@@ -79,3 +79,41 @@ def test_invert_drop_rows_10_50_98_populated_advanced():
         assert ws[f"BP{r}"].value is not None, f"BP{r} empty"
     assert ws["BP9"].value is None
     assert ws["BP99"].value is None
+
+
+def test_status_formula_structure_advanced():
+    """Status cell must reference BO{r} (crown drop), BP{r} (invert
+    drop), carry both 0.1 and 0.2 thresholds as literals, and the
+    text 'FAIL:' and 'warn:'."""
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    f = ws["BQ10"].value
+    assert f is not None and f.startswith("=")
+    assert "BO10" in f, f
+    assert "BP10" in f, f
+    assert "0.1" in f, f
+    assert "0.2" in f, f
+    assert "FAIL:" in f, f
+    assert "warn:" in f, f
+    assert '"OK"' in f, f
+    assert '""' in f, f  # outfall case returns empty string
+
+
+def test_status_populates_rows_10_through_98_advanced():
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    for r in (10, 50, 98):
+        assert ws[f"BQ{r}"].value is not None, f"BQ{r} empty"
+    assert ws["BQ9"].value is None
+    assert ws["BQ99"].value is None
+
+
+def test_status_formula_references_outbound_lookup():
+    """Status formula must be outfall-safe: either outbound-MATCH is
+    wrapped in IFERROR, or the formula first tests ISNUMBER(BP10) /
+    ISBLANK(BP10)."""
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    f = ws["BQ10"].value
+    outfall_safe = ("IFERROR" in f) or ("ISNUMBER(BP10)" in f) or ("ISBLANK(BP10)" in f)
+    assert outfall_safe, f"status must be outfall-safe: {f}"
