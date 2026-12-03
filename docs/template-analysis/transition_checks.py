@@ -51,6 +51,19 @@ def _crown_drop_formula(column_map, row):
     return f'=IFERROR({inbound_crown}-{outbound_crown},"")'
 
 
+def _invert_drop_formula(column_map, row):
+    """Generate the Invert Drop formula for one data row.
+
+    Invert Drop = inbound D/S invert - outbound U/S invert.
+    Positive = standard drop down into the next pipe."""
+    inv = column_map["usInvert"]
+    ds = column_map["dsInvert"]
+    f = column_map["fromId"]
+    t = column_map["toId"]
+    outbound = f"INDEX(${inv}:${inv},MATCH({t}{row},${f}:${f},0))"
+    return f'=IFERROR({ds}{row}-{outbound},"")'
+
+
 def insert_transition_check_columns(sheet, column_map):
     """Insert the three columns into sheet. column_map must contain
     'fromId', 'toId', 'height', 'usInvert', 'dsInvert', and
@@ -61,3 +74,4 @@ def insert_transition_check_columns(sheet, column_map):
     sheet[f"{status_col}{HEADER_ROW}"] = HEADERS["status"]
     for r in range(DATA_ROW_FIRST, DATA_ROW_LAST + 1):
         sheet[f"{crown_col}{r}"] = _crown_drop_formula(column_map, r)
+        sheet[f"{drop_col}{r}"] = _invert_drop_formula(column_map, r)

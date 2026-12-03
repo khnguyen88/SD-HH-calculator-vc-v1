@@ -58,3 +58,24 @@ def test_crown_drop_formulas_populate_all_data_rows_advanced():
         assert f"MATCH(B{r}" in f
     assert ws["BO99"].value is None, "formulas must stop at row 98"
     assert ws["BO9"].value is None, "formulas must start at row 10"
+
+
+def test_invert_drop_formula_at_row_10_advanced():
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    f = ws["BP10"].value
+    # Invert Drop = inbound dsInvert - outbound usInvert.
+    assert f is not None and f.startswith("=")
+    assert "T10" in f
+    assert "MATCH(B10" in f
+    assert "INDEX($S:$S" in f
+    assert "IFERROR" in f
+
+
+def test_invert_drop_rows_10_50_98_populated_advanced():
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    for r in (10, 50, 98):
+        assert ws[f"BP{r}"].value is not None, f"BP{r} empty"
+    assert ws["BP9"].value is None
+    assert ws["BP99"].value is None
