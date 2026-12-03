@@ -8,9 +8,15 @@ Spec-7 layouts without shape branching. Crown is invert + height/12 for
 all shapes per Spec 7 Path A (height lives in `O` on advanced, `N` on
 basic — both represent the governing vertical dimension)."""
 
+from openpyxl.formatting.rule import FormulaRule
+from openpyxl.styles import PatternFill
+
 HEADER_ROW = 8
 DATA_ROW_FIRST = 10
 DATA_ROW_LAST = 98
+
+AMBER_FILL = PatternFill(start_color="FFE7A33F", end_color="FFE7A33F", fill_type="solid")
+RED_FILL = PatternFill(start_color="FFD94F4F", end_color="FFD94F4F", fill_type="solid")
 
 HEADERS = {
     "crownDrop": "Crown Drop (ft)",
@@ -104,6 +110,22 @@ def _status_formula(column_map, row):
     )
 
 
+def _add_status_conditional_formatting(sheet, status_col):
+    """Amber fill on cells starting with 'warn:'; red on 'FAIL:'.
+    FormulaRule's anchor is the range's top-left cell."""
+    status_range = f"{status_col}{DATA_ROW_FIRST}:{status_col}{DATA_ROW_LAST}"
+    warn_formula = f'LEFT(${status_col}{DATA_ROW_FIRST},5)="warn:"'
+    fail_formula = f'LEFT(${status_col}{DATA_ROW_FIRST},5)="FAIL:"'
+    sheet.conditional_formatting.add(
+        status_range,
+        FormulaRule(formula=[warn_formula], fill=AMBER_FILL, stopIfTrue=False),
+    )
+    sheet.conditional_formatting.add(
+        status_range,
+        FormulaRule(formula=[fail_formula], fill=RED_FILL, stopIfTrue=False),
+    )
+
+
 def insert_transition_check_columns(sheet, column_map):
     """Insert the three columns into sheet. column_map must contain
     'fromId', 'toId', 'height', 'usInvert', 'dsInvert', and
@@ -116,3 +138,4 @@ def insert_transition_check_columns(sheet, column_map):
         sheet[f"{crown_col}{r}"] = _crown_drop_formula(column_map, r)
         sheet[f"{drop_col}{r}"] = _invert_drop_formula(column_map, r)
         sheet[f"{status_col}{r}"] = _status_formula(column_map, r)
+    _add_status_conditional_formatting(sheet, status_col)

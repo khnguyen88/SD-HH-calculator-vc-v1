@@ -117,3 +117,19 @@ def test_status_formula_references_outbound_lookup():
     f = ws["BQ10"].value
     outfall_safe = ("IFERROR" in f) or ("ISNUMBER(BP10)" in f) or ("ISBLANK(BP10)" in f)
     assert outfall_safe, f"status must be outfall-safe: {f}"
+
+
+def test_conditional_formatting_present_on_status_column_advanced():
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    rules_by_range = list(ws.conditional_formatting._cf_rules.items())
+    bq_rules = [r for key, rs in rules_by_range
+                for r in rs
+                if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)]
+    assert len(bq_rules) >= 2, f"expected >=2 CF rules on BQ, got {len(bq_rules)}"
+    formulas = []
+    for r in bq_rules:
+        formulas.extend(r.formula or [])
+    joined = " ".join(str(f) for f in formulas)
+    assert "warn:" in joined, f"no 'warn:' CF rule: {joined}"
+    assert "FAIL:" in joined, f"no 'FAIL:' CF rule: {joined}"
