@@ -1206,10 +1206,34 @@ def test_golden_has_transition_check_columns(golden_built):
 
 
 def test_golden_transition_cf_rules_present(golden_built):
+    """BQ must carry exactly two CF rules: one warn (amber) and one FAIL
+    (red). An accumulation past 2 would indicate a non-idempotent CF
+    insertion in _add_status_conditional_formatting."""
     sdc = golden_built["STORM DRAIN COMPS"]
     cf = sdc.conditional_formatting
     bq_count = sum(
-        1 for key in cf._cf_rules
+        len(rules) for key, rules in cf._cf_rules.items()
         if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
     )
-    assert bq_count >= 1, "no CF entries on BQ"
+    assert bq_count == 2, (
+        f"golden has {bq_count} CF rules on BQ (expected 2 — one warn, one FAIL)"
+    )
+
+
+def test_golden_cf_rules_idempotent(golden_built_twice):
+    """Re-running build_golden.py on its own output must not duplicate
+    CF rules. openpyxl's ConditionalFormatting.add() appends without
+    dedup; without the idempotency guard in
+    _add_status_conditional_formatting, repeated builds would silently
+    accumulate rules on BQ."""
+    _first, second = golden_built_twice
+    sdc = second["STORM DRAIN COMPS"]
+    cf = sdc.conditional_formatting
+    bq_rule_count = sum(
+        len(rules) for key, rules in cf._cf_rules.items()
+        if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
+    )
+    assert bq_rule_count == 2, (
+        f"re-built golden has {bq_rule_count} CF rules on BQ "
+        f"(expected 2 — one warn, one FAIL)"
+    )

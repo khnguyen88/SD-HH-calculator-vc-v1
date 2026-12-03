@@ -112,18 +112,38 @@ def _status_formula(column_map, row):
 
 def _add_status_conditional_formatting(sheet, status_col):
     """Amber fill on cells starting with 'warn:'; red on 'FAIL:'.
-    FormulaRule's anchor is the range's top-left cell."""
+    FormulaRule's anchor is the range's top-left cell.
+
+    Idempotent: scans existing CF rules on the status range and skips
+    insertion if a rule with the same formula text already exists.
+    This matters because build_golden.py reopens and re-saves the
+    workbook, and openpyxl's ConditionalFormatting.add() appends
+    without dedup — repeated builds would otherwise accumulate rules
+    on the status column."""
     status_range = f"{status_col}{DATA_ROW_FIRST}:{status_col}{DATA_ROW_LAST}"
     warn_formula = f'LEFT(${status_col}{DATA_ROW_FIRST},5)="warn:"'
     fail_formula = f'LEFT(${status_col}{DATA_ROW_FIRST},5)="FAIL:"'
-    sheet.conditional_formatting.add(
-        status_range,
-        FormulaRule(formula=[warn_formula], fill=AMBER_FILL, stopIfTrue=False),
-    )
-    sheet.conditional_formatting.add(
-        status_range,
-        FormulaRule(formula=[fail_formula], fill=RED_FILL, stopIfTrue=False),
-    )
+
+    # Collect existing formula strings on the target status range so a
+    # second call on the same sheet is a no-op.
+    existing = set()
+    for key, rules in sheet.conditional_formatting._cf_rules.items():
+        if str(key.sqref) != status_range:
+            continue
+        for r in rules:
+            for f in (r.formula or []):
+                existing.add(str(f))
+
+    if warn_formula not in existing:
+        sheet.conditional_formatting.add(
+            status_range,
+            FormulaRule(formula=[warn_formula], fill=AMBER_FILL, stopIfTrue=False),
+        )
+    if fail_formula not in existing:
+        sheet.conditional_formatting.add(
+            status_range,
+            FormulaRule(formula=[fail_formula], fill=RED_FILL, stopIfTrue=False),
+        )
 
 
 def insert_transition_check_columns(sheet, column_map):
