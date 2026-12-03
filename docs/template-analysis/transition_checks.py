@@ -30,6 +30,27 @@ def _cols_after(start_col):
             get_column_letter(i + 2))
 
 
+def _crown_drop_formula(column_map, row):
+    """Generate the Crown Drop formula for one data row.
+
+    Crown Drop = inbound D/S crown - outbound U/S crown.
+    Positive = outbound is lower = OK (match-crown satisfied).
+    Negative = crown rises at the transition.
+
+    Crown = invert + height/12 for all pipe shapes (Spec 7 Path A).
+    Outbound pipe is found by MATCH(toId, fromId-column, 0)."""
+    inv = column_map["usInvert"]
+    ds = column_map["dsInvert"]
+    h = column_map["height"]
+    f = column_map["fromId"]
+    t = column_map["toId"]
+    inbound_crown = f"({ds}{row}+{h}{row}/12)"
+    outbound_inv = f"INDEX(${inv}:${inv},MATCH({t}{row},${f}:${f},0))"
+    outbound_h = f"INDEX(${h}:${h},MATCH({t}{row},${f}:${f},0))"
+    outbound_crown = f"({outbound_inv}+{outbound_h}/12)"
+    return f'=IFERROR({inbound_crown}-{outbound_crown},"")'
+
+
 def insert_transition_check_columns(sheet, column_map):
     """Insert the three columns into sheet. column_map must contain
     'fromId', 'toId', 'height', 'usInvert', 'dsInvert', and
@@ -38,3 +59,5 @@ def insert_transition_check_columns(sheet, column_map):
     sheet[f"{crown_col}{HEADER_ROW}"] = HEADERS["crownDrop"]
     sheet[f"{drop_col}{HEADER_ROW}"] = HEADERS["invertDrop"]
     sheet[f"{status_col}{HEADER_ROW}"] = HEADERS["status"]
+    for r in range(DATA_ROW_FIRST, DATA_ROW_LAST + 1):
+        sheet[f"{crown_col}{r}"] = _crown_drop_formula(column_map, r)

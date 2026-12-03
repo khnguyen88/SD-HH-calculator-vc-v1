@@ -27,3 +27,34 @@ def test_headers_inserted_at_row_8():
     assert ws["BO8"].value == "Crown Drop (ft)"
     assert ws["BP8"].value == "Invert Drop (ft)"
     assert ws["BQ8"].value == "Transition Status"
+
+
+def test_crown_drop_formula_at_row_10_advanced():
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    f = ws["BO10"].value
+    # Formula must reference inbound-side T10 (dsInvert) + O10 (height),
+    # and outbound-side columns S (usInvert) + O (height) via MATCH on
+    # toId=B10 against the fromId column $A:$A. IFERROR wraps so outfall
+    # rows return "".
+    assert f is not None and f.startswith("=")
+    assert "T10" in f, f
+    assert "O10" in f, f
+    assert "MATCH(B10" in f, f
+    assert "$A:$A" in f, f
+    assert "INDEX($S:$S" in f, f
+    assert "INDEX($O:$O" in f, f
+    assert "IFERROR" in f, f
+
+
+def test_crown_drop_formulas_populate_all_data_rows_advanced():
+    wb, ws = _fresh_sdc()
+    insert_transition_check_columns(ws, ADVANCED_MAP)
+    for r in (10, 50, 98):
+        f = ws[f"BO{r}"].value
+        assert f is not None and f.startswith("="), f"row {r} missing formula"
+        assert f"T{r}" in f
+        assert f"O{r}" in f
+        assert f"MATCH(B{r}" in f
+    assert ws["BO99"].value is None, "formulas must stop at row 98"
+    assert ws["BO9"].value is None, "formulas must start at row 10"
