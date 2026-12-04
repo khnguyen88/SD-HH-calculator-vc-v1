@@ -1576,6 +1576,22 @@ def _shift_sdc_sheet_metadata(dst, insert_at=15, shift_by=3):
         lambda m: f'<conditionalFormatting sqref="{shift_sqref(m.group(1))}"',
         after,
     )
+    # 2b. ...and the formulas inside CF rules and data validations.
+    # Shifting only the sqref left Friction Slope's highlight (WIP
+    # Y10:Y98 vs $Z10 = Actual Slope) on AB10:AB98 still reading $Z10 —
+    # Flow Velocity after the shift — and the H3 storm-frequency list
+    # keyed on T3 after the county cell moved to W3. Local refs in
+    # sheet-level CF/DV are SDC refs.
+    after = re.sub(
+        r'<(conditionalFormatting|dataValidation)\b.*?</\1>',
+        lambda blk: re.sub(
+            r'(<formula[12]?>)(.*?)(</formula[12]?>)',
+            lambda f: f.group(1) + _shift_refs_to_sdc(
+                f.group(2), "STORM DRAIN COMPS",
+                insert_at=insert_at, amount=shift_by) + f.group(3),
+            blk.group(0), flags=re.S),
+        after, flags=re.S,
+    )
     # 3. dataValidation: <dataValidation ... sqref="...">
     after = re.sub(
         r'(<dataValidation [^>]*?sqref=")([^"]+)(")',
