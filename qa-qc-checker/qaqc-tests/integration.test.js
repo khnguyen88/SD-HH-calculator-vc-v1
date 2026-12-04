@@ -92,7 +92,10 @@ test("the planted-defect fixture trips every planted rule, by severity", async (
   const fixture = path.join(__dirname, "fixtures", "qaqc-fixture-broken.xlsx");
   const { run } = await checkFile(fixture);
   // Severity for each planted rule, verified against qaqc-rules.js:
-  const WARN_RULES = new Set(["HYD-007"]);
+  // GEO-013 is warn-only; GEO-014 can be warn OR fail — the T14 defect
+  // (invert drop of -0.01 ft) is below the 0.1 ft fail threshold, so it
+  // lands as a fail and stays out of this set.
+  const WARN_RULES = new Set(["HYD-007", "GEO-013"]);
   const seenFail = new Set(ids(run, "fail"));
   const seenWarn = new Set(ids(run, "warn"));
   const missing = [];
@@ -122,6 +125,7 @@ test("the planted-defect fixture adds new fails on top of the golden baseline", 
   for(const [, , expectedIds] of DEFECTS){
     for(const rid of expectedIds){
       if(rid === "HYD-007") continue;  // warn, not fail
+      if(rid === "GEO-013") continue;  // warn, not fail
       assert.ok(got.has(rid),
         "planted rule " + rid + " did not fire — the fixture is lying "
         + "about what it tests.");

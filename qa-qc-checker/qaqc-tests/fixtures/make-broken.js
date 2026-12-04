@@ -15,6 +15,8 @@
 //   GEO-001 = us invert below ds invert (reversal)
 //   GEO-002 = slope zero or negative (consequence of the GEO-001 planting)
 //   GEO-005 = pipe length is zero or negative
+//   GEO-013 = outbound crown rises above inbound crown (match-crown warn)
+//   GEO-014 = invert drop at structure below minimum (warn < 0.2, fail < 0.1)
 //   HYD-007 = Manning's n outside the material band
 
 "use strict";
@@ -35,6 +37,15 @@ const DEFECTS = [
   ["V11", 0.400, ["HYD-007"]],
   // Row 12: zero length.
   ["R12", 0,     ["GEO-005"]],
+  // Row 14 (I-2 → MH-2, 15" circular): lower the D/S invert to 0.01 ft BELOW
+  // the outbound U/S invert at MH-2 (S15 = 67.43). Same-size inbound/outbound
+  // means the crown offset equals the invert offset, so this single edit
+  // simultaneously trips GEO-013 (outbound crown rises 0.01 ft above inbound
+  // crown, match-crown warn) and GEO-014 (invert drop of -0.01 ft is well
+  // below the 0.1 ft hard minimum, fail). Lands at MH-2, which has no
+  // baseline GEO-013/GEO-014 contribution — the finding is genuinely new
+  // on top of the golden baseline, not a reshuffle of an existing warn.
+  ["T14", 67.42, ["GEO-013", "GEO-014"]],
 ];
 
 const wb = XLSX.readFile(SRC, { cellStyles: true, cellNF: true });
