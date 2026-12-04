@@ -547,6 +547,7 @@
                       + "Warn-only across the board." },
       requires: ["pipes", "invUp", "invDn", "size"],
       eval(m){
+        const EPS = 1e-6;  // Floating-point tolerance so an exact-match crown doesn't warn.
         const out = [];
         for(const p of m.pipes){
           if(!p.toId) continue;
@@ -556,7 +557,7 @@
           const aggOut = maxOutboundCrown(outbounds);
           if(!Number.isFinite(dsCrown) || !Number.isFinite(aggOut)) continue;
           const drop = dsCrown - aggOut;
-          if(drop < -T.crownRiseWarnFt){
+          if(drop < -T.crownRiseWarnFt - EPS){
             out.push(finding(this, "warn", pipeTarget(p),
               "At " + p.toId + ", outbound U/S crown "
                 + f2(aggOut) + " rises " + f2(-drop)
@@ -578,6 +579,7 @@
                       + "Strictest-wins per citation precedence." },
       requires: ["pipes", "invUp", "invDn"],
       eval(m){
+        const EPS = 1e-6;  // Floating-point tolerance so an exact-threshold drop doesn't trip.
         const out = [];
         for(const p of m.pipes){
           if(!p.toId) continue;
@@ -587,8 +589,8 @@
           const dsInv = num(p.dsInvert);
           if(!Number.isFinite(dsInv) || !Number.isFinite(aggOut)) continue;
           const drop = dsInv - aggOut;
-          const sev = drop < T.invertDropMinFailFt ? "fail"
-                    : (drop < T.invertDropMinWarnFt ? "warn" : null);
+          const sev = drop < T.invertDropMinFailFt - EPS ? "fail"
+                    : (drop < T.invertDropMinWarnFt - EPS ? "warn" : null);
           if(!sev) continue;
           out.push(finding(this, sev, pipeTarget(p),
             "At " + p.toId + ", inbound D/S invert " + f2(dsInv)
