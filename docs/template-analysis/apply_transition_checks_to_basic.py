@@ -1,17 +1,13 @@
 """One-shot patcher: inserts the transition-check columns into
 docs/calc-templates/template_basic.xlsx and saves in place.
 
-STATUS (2026-12-03): committed but NOT YET APPLIED to basic bytes. Running
-the script against the current basic layout places new columns at BE-BG
-(cols 57-59). build_golden.py's _shift_sdc_sheet_metadata then shifts
-them by +3 to BH-BJ on advanced, where they collide with Spec 7 Path A
-helpers at BI/BJ/BK (area, R, D_eq) and break golden_built_twice
-idempotency. Fixing requires either (a) placing basic's columns at
-BL-BN so post-shift they land at BO-BQ (matching advanced's Task-6
-hook location) or (b) teaching build_golden to strip transition
-columns from the imported basic before applying Spec-7 shifts. Both
-are deferred. Advanced is currently patched via build_golden's Task-6
-hook; basic stays unpatched until this interaction is resolved.
+Applied 2026-12-04. Columns go at BL-BN, not the first free column
+(BE): build_golden.py's Path A pass shifts every SDC column >= O by +3,
+so BL-BN land at BO-BQ on advanced, exactly where build_golden's
+transition-check hook writes them. The hook then rewrites identical
+formulas and its CF guard sees the (shifted) rules already present.
+At BE they would land on BH-BJ, colliding with the Spec 7 helpers at
+BI/BJ/BK. The BE-BK gap on basic is intentional.
 
 This script is intentionally NOT an R-step in repair.py. repair.py's
 R1-R5 contract is 'undo known WIP defects'; adding feature columns
@@ -34,7 +30,7 @@ BASIC_MAP = {
     "height": "N",
     "usInvert": "P",
     "dsInvert": "Q",
-    "newStartCol": "BE",
+    "newStartCol": "BL",  # +3 Path A shift -> BO on advanced
 }
 
 
