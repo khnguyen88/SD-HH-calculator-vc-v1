@@ -65,7 +65,7 @@ Manning: V = (1.486/n) R^(2/3) S^(1/2); Q = V·A. Per barrel; totals = N × per-
 
 **Full flow:** A_f, P_f, R_f, V_f, Q_f (per barrel and total).
 
-**Normal depth:** solve Q_calc(y) = Q_b by bisection on y ∈ [0, y_peak], where
+**Normal depth:** solve Q_calc(y) = Q_b by false position (Illinois) on y ∈ [0, y_peak], where
 y_peak is the depth of max Q (found once by golden-section search on the
 shape's Q(y) curve: ≈0.938D circular). Stop at |ΔQ|/Q_b < 1e-6 or 60 iterations.
 - Q_b > Q_peak → **Surcharged**: no normal depth; show full-flow results and
