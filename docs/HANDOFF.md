@@ -2,6 +2,34 @@
 
 Last updated: 2026-12-04.
 
+2026-12-04 (newest): **basic-layout standard.** The user's Excel edit to
+`template_basic.xlsx` is now the standard SDC layout: two display columns
+after Manning Velocity — W "Partial Flow Velocity (fs)" (=V of the
+partial-flow block) and X "Depth (in)" (=Y*12); K8 renamed "Time in Pipe
+System (Min)"; hidden U (Q/A V), Y (Flowmaster V), AJ:AM (Flowmaster
+depths, high/low invert); Downstream Str Type VLOOKUP index 27->29.
+Everything right of W moved +2 (basic transition checks now BN-BP).
+`build_golden.py::main` strips W/X first (`strip_basic_display_columns`),
+runs the unchanged pipeline, then re-inserts them right after advanced's
+"Manning Velocity (VF)" (`reinsert_basic_display_columns`, formulas
+re-pointed by row-8 header). Advanced: display cols Z/AA, hidden X/AB/
+AM:AP, everything from old Z on +2 (Str Type AF, rim AG, captured-Q AP,
+transition checks BQ-BS). Verified: new advanced == old advanced + pure
+2-col insert at Z on every cell of every sheet (only K8 + the VLOOKUP
+index differ); merges/CF/DV/widths/Table4 shift with it. Writer now
+resolves type/rim/capQ by header (`sdcWriteCols`). Pytest steps get the
+stripped basic via the `pipeline_src` fixture. Note: the user's edit
+dropped the SDC print area (was A1:AF98), so advanced has none either.
+Excel-verified (COM, full recalc): both open, 0 error cells on SDC rows.
+Bug found in scope (keep as its own commit): advanced's per-shape
+circular partial-flow area multiplied DATA2's A/D0^2 by pi*D^2/4 (pi/4
+twice), so V read 27% high vs basic (4.96 vs 3.89 fps, row 10); and
+non-circular depth scaled y/rise by D_eq. Fixed in build_golden (BF/BD,
+pre-reinsert letters); only the new display columns consume them. Open
+question, not fixed: the elliptical DATA3 key is `H_eff&"x"&W_eff`
+(rise x span) but `hds5_chart24_elliptical.csv` keys span x rise
+("23x14"), so elliptical rows likely never match.
+
 2026-12-04 (latest): new **standalone Partial-Flow Pipe Calculator** in
 `partial-flow-calculator/` (dev HTML + `lib/pf-engine.js` + `lib/pf-data.js`,
 `build-pf.js` -> `partial-flow-calculator.html`, tests in `pf-tests/`, 14
@@ -558,7 +586,7 @@ intend them to, you broke something.**
 cd tests && npm test                          # => 151 pass / 0 fail
 cd visualizer/visualizer-tests && npm test    # => 168 pass / 0 fail
 cd qa-qc-checker/qaqc-tests && npm test       # => 116 pass / 0 fail
-cd docs/template-analysis && python -m pytest  # => 166 passed / 5 skipped
+cd docs/template-analysis && python -m pytest  # => 168 passed / 5 skipped
 
 # After running the Python + Node suites, the working tree stays clean:
 git status --porcelain docs/template-analysis/pass_a.json docs/calc-templates/template_basic.xlsx

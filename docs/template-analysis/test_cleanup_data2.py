@@ -30,9 +30,9 @@ def _assert_data2_clean(wb):
 
 
 def _assert_sdc_vlookup_intact(wb, path_a=False):
-    """WIP (pre-Path-A) VLOOKUPs at AZ/BB; golden (Path A, Spec 7) at BC/BE.
+    """WIP VLOOKUPs at BB/BD; golden (Path A +3, display cols +2) at BE/BG.
 
-    Spec 7b Slice B wraps the BC/BE formulas in a partialFlowMethod branch so
+    Spec 7b Slice B wraps the BE/BG formulas in a partialFlowMethod branch so
     they are no longer a lone VLOOKUP. The invariant this test guards is that
     the legacy DATA2 lookup is *still preserved somewhere in the formula* —
     the equivalent-d branch — so a user selecting that mode gets the same
@@ -41,22 +41,22 @@ def _assert_sdc_vlookup_intact(wb, path_a=False):
     """
     sdc = wb["STORM DRAIN COMPS"]
     if path_a:
-        bc10 = sdc["BC10"].value
         be10 = sdc["BE10"].value
-        assert 'VLOOKUP(BB10,DATA2!$A$2:$D$101,2)' in bc10, (
-            f"BC10 lost its DATA2 VLOOKUP (col 2 / Y/D ratio): {bc10!r}"
+        bg10 = sdc["BG10"].value
+        assert 'VLOOKUP(BD10,DATA2!$A$2:$D$101,2)' in be10, (
+            f"BE10 lost its DATA2 VLOOKUP (col 2 / Y/D ratio): {be10!r}"
         )
-        assert 'VLOOKUP(BB10,DATA2!$A$2:$D$101,3)' in be10, (
-            f"BE10 lost its DATA2 VLOOKUP (col 3 / A/D^2 ratio): {be10!r}"
+        assert 'VLOOKUP(BD10,DATA2!$A$2:$D$101,3)' in bg10, (
+            f"BG10 lost its DATA2 VLOOKUP (col 3 / A/D^2 ratio): {bg10!r}"
         )
     else:
-        az10 = sdc["AZ10"].value
         bb10 = sdc["BB10"].value
-        assert az10 == '=IFERROR(VLOOKUP(AY10,DATA2!$A$2:$D$101,2),"")', (
-            f"AZ10 formula drifted: {az10!r}"
-        )
-        assert bb10 == '=IFERROR(VLOOKUP(AY10,DATA2!$A$2:$D$101,3),"")', (
+        bd10 = sdc["BD10"].value
+        assert bb10 == '=IFERROR(VLOOKUP(BA10,DATA2!$A$2:$D$101,2),"")', (
             f"BB10 formula drifted: {bb10!r}"
+        )
+        assert bd10 == '=IFERROR(VLOOKUP(BA10,DATA2!$A$2:$D$101,3),"")', (
+            f"BD10 formula drifted: {bd10!r}"
         )
 
 

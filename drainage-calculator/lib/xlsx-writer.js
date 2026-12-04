@@ -54,6 +54,27 @@
     }
   }
 
+  // Resolve a golden SDC column by its row-8 header. The golden's letters
+  // have shifted twice (Spec 7 Path A +3; 2026-12-04 basic-layout display
+  // columns +2), so pinning letters here silently writes into the wrong
+  // column the next time one is inserted. Fallback = current golden.
+  function sdcColByHeader(sdc, header, fallback){
+    for(let ci = 1; ci <= 90; ci++){
+      const c = sdc[colLetter(ci) + "8"];
+      if(c && c.v != null && String(c.v).trim() === header) return colLetter(ci);
+    }
+    return fallback;
+  }
+  function sdcWriteCols(sdc){
+    return {
+      type: sdcColByHeader(sdc, "Str Type (From)", "AF"),
+      rim:  sdcColByHeader(sdc, "Str Top Elevation or Opening (From)", "AG"),
+      // Captured-Q override shares the reader's "PIPE LOW INVERT ELEVATION"
+      // header mapping (xlsx-shape-reader.js sdcColumnMap capQ).
+      capQ: sdcColByHeader(sdc, "PIPE LOW INVERT ELEVATION", "AP"),
+    };
+  }
+
   async function buildRobustWorkbook(state){
     const engine = window.__calcEngine;
     const findStructure = engine.findStructure;
@@ -70,6 +91,7 @@
     };
 
     clearGoldenDataRows(sdc, 10, 98);
+    const sdcCols = sdcWriteCols(sdc);
 
     state.pipes.forEach((p, i) => {
       const row = i + 10;
@@ -91,11 +113,11 @@
       writeCell(sdc, "V"+row, pipeEffectiveN(p));
       const s = findStructure(p.fromStructureId);
       if(s){
-        writeCell(sdc, "AD"+row, (s.type||"manhole"), "s");
-        writeCell(sdc, "AE"+row, s.rim);
+        writeCell(sdc, sdcCols.type+row, (s.type||"manhole"), "s");
+        writeCell(sdc, sdcCols.rim+row, s.rim);
         const calc = computeStructureCalc(s.id);
         if(calc && calc.captured){
-          writeCell(sdc, "AN"+row, round(calc.captured, 4));
+          writeCell(sdc, sdcCols.capQ+row, round(calc.captured, 4));
         }
       }
     });
@@ -372,6 +394,7 @@
     };
 
     clearGoldenDataRows(sdc, 10, 98);
+    const sdcCols = sdcWriteCols(sdc);
 
     state.pipes.forEach((p, i) => {
       const row = i + 10;
@@ -393,11 +416,11 @@
       writeCell(sdc, "V"+row, pipeEffectiveN(p));
       const s = findStructure(p.fromStructureId);
       if(s){
-        writeCell(sdc, "AD"+row, (s.type||"manhole"), "s");
-        writeCell(sdc, "AE"+row, s.rim);
+        writeCell(sdc, sdcCols.type+row, (s.type||"manhole"), "s");
+        writeCell(sdc, sdcCols.rim+row, s.rim);
         const calc = computeStructureCalc(s.id);
         if(calc && calc.captured){
-          writeCell(sdc, "AN"+row, round(calc.captured, 4));
+          writeCell(sdc, sdcCols.capQ+row, round(calc.captured, 4));
         }
       }
     });

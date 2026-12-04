@@ -9,6 +9,11 @@ formulas and its CF guard sees the (shifted) rules already present.
 At BE they would land on BH-BJ, colliding with the Spec 7 helpers at
 BI/BJ/BK. The BE-BK gap on basic is intentional.
 
+2026-12-04 later: the basic-layout standard inserted two display columns
+at W/X, so on today's basic these columns sit at BN-BP. build_golden
+strips W/X before Path A (BN-BP -> BL-BN -> BO-BQ) and re-inserts them
+after, so final advanced has them at BQ-BS. Do not re-run this script.
+
 This script is intentionally NOT an R-step in repair.py. repair.py's
 R1-R5 contract is 'undo known WIP defects'; adding feature columns
 belongs here, as a one-time template migration."""

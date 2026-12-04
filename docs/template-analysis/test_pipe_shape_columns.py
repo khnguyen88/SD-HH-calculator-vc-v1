@@ -23,9 +23,9 @@ def test_new_column_headers_present():
     assert sdc["T8"].value == "D/S Invert Elevation"
     assert sdc["U8"].value == "Angle Out of Pipe (Deg) - Whole #"
     assert sdc["V8"].value == "Manning Coeff"
-    assert sdc["BI8"].value == "A (sf per barrel)"
-    assert sdc["BJ8"].value == "R (ft per barrel)"
-    assert sdc["BK8"].value == "D_eq (in)"
+    assert sdc["BK8"].value == "A (sf per barrel)"
+    assert sdc["BL8"].value == "R (ft per barrel)"
+    assert sdc["BM8"].value == "D_eq (in)"
 
 
 def test_pipe_shape_defaults_on_all_rows():
@@ -57,13 +57,13 @@ def test_pipe_shape_dropdown_data_validation():
 def test_helper_formulas_branch_on_shape():
     wb = openpyxl.load_workbook(GOLDEN, data_only=False)
     sdc = wb["STORM DRAIN COMPS"]
-    bi10 = str(sdc["BI10"].value)
-    bk10 = str(sdc["BK10"].value)
-    bj10 = str(sdc["BJ10"].value)
-    for formula, col in ((bi10, "BI"), (bk10, "BK")):
+    bi10 = str(sdc["BK10"].value)
+    bk10 = str(sdc["BM10"].value)
+    bj10 = str(sdc["BL10"].value)
+    for formula, col in ((bi10, "BK"), (bk10, "BM")):
         assert 'N10="rectangular"' in formula, f"{col}10: {formula!r}"
         assert 'N10="elliptical"' in formula, f"{col}10: {formula!r}"
-    assert "BK10" in bj10
+    assert "BM10" in bj10
 
 
 def test_full_flow_capacity_formula_uses_helpers():
@@ -71,21 +71,21 @@ def test_full_flow_capacity_formula_uses_helpers():
     sdc = wb["STORM DRAIN COMPS"]
     w10 = str(sdc["W10"].value)
     assert "Q10" in w10, f"W10 missing Q (barrel count): {w10!r}"
-    assert "BI10" in w10
-    assert "BJ10" in w10
+    assert "BK10" in w10
+    assert "BL10" in w10
 
 
 def test_friction_slope_formula_uses_per_barrel_q():
     wb = openpyxl.load_workbook(GOLDEN, data_only=False)
     sdc = wb["STORM DRAIN COMPS"]
-    ab10 = str(sdc["AB10"].value)
-    assert "M10/Q10" in ab10, f"AB10: {ab10!r}"
+    ab10 = str(sdc["AD10"].value)
+    assert "M10/Q10" in ab10, f"AD10: {ab10!r}"
 
 
 def test_partial_flow_inputs_use_new_columns():
     wb = openpyxl.load_workbook(GOLDEN, data_only=False)
     sdc = wb["STORM DRAIN COMPS"]
-    ay10 = str(sdc["AY10"].value)
-    az10 = str(sdc["AZ10"].value)
+    ay10 = str(sdc["BA10"].value)
+    az10 = str(sdc["BB10"].value)
     assert "M10/Q10" in ay10
-    assert az10 == "=BK10"
+    assert az10 == "=BM10"
