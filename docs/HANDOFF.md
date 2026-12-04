@@ -1,8 +1,27 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-04.
 
-2026-12-03 (this session): landed structure-transition-checks spec on
+2026-12-04: landed Tc-accumulation fix for the K column (cumulative
+"Time to Inlet" on STORM DRAIN COMPS). The old XLOOKUP form on basic
+and INDEX/MATCH form on advanced both returned only the FIRST
+upstream pipe's K+X at a branching junction (two or more pipes
+draining into the same "From"), silently ignoring every other
+branch. Symptom was visible at I-2 → MH-2 and similar joins. New
+form in both templates: CSE `ArrayFormula` MAX-of-IF that honours all
+upstream matches via Excel's array-context and picks the longest-path
+branch. Key diagnosis: Excel 365 applies implicit intersection to
+bare range references inside regular (non-CSE) formulas, which
+collapsed three prior attempts (`MAX(IF(...))`, boolean-multiplication,
+and `XLOOKUP`+array-add) to a single scalar. Written as a single-cell
+CSE ArrayFormula via openpyxl's `ArrayFormula(f"K{r}", …)`, matching
+the HGL column G precedent. Basic patched via one-shot script
+`docs/template-analysis/apply_tc_accumulation_fix.py` (bumps
+`WIP_SHA256`); advanced patched via `build_golden.py:1227-1244`
+regeneration. Values hand-verified row-by-row against the LAMBDA
+recursion the user provided. Merge commit: `bf82b79`.
+
+2026-12-03 (prior session): landed structure-transition-checks spec on
 branch `feature/structure-transition-checks`. Three new SDC columns on
 the advanced template (Crown Drop / Invert Drop / Transition Status at
 BO/BP/BQ) plus two new Checker rules (GEO-013 universal match-crown
