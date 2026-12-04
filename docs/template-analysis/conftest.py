@@ -30,7 +30,7 @@ GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 # Drift signal only: if the snapshot's SHA differs from this value the
 # session emits a warning and continues. Update this value in the same
 # commit that intentionally changes WIP.
-WIP_SHA256 = "04fad4d8e9e47c59d4e7f81855174f3d4274971e0063a1b86c6e69c1b772bdcf"
+WIP_SHA256 = "e1f1bfab4370076110b500f07099fb73799a1bec9b4541c5cc57413ec29d1628"
 
 _WIP_SNAPSHOT_HOLDER = {}
 
