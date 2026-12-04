@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partial-Flow Pipe Calculator</title>
+<style>
+:root{
+  --bg:#0B1220; --panel:#121B2B; --panel-alt:#16202F; --panel-raise:#1B2740;
+  --border:#26374D; --border-soft:#1E2C3F; --text:#E7EEF6; --muted:#8FA3BF; --muted-2:#5D7291;
+  --accent:#38C6B4; --accent-soft:rgba(56,198,180,.12); --accent-2:#7AA7FF;
+  --warn:#E5B94D; --warn-soft:rgba(229,185,77,.12); --fail:#E5484D; --fail-soft:rgba(229,72,77,.12);
+  --pass:#3DD68C; --pass-soft:rgba(61,214,140,.12);
+  --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --font-mono:ui-monospace,"Cascadia Code","SF Mono",Menlo,Consolas,"Roboto Mono",monospace;
+  --radius:6px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 var(--font-ui)}
+.num,input,td,.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:14px 20px;
+  background:var(--panel);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:17px;font-weight:600;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:12px}
+.tabs{display:flex;gap:4px;margin-left:auto;overflow-x:auto;max-width:100%}
+.tabs button,.btn{background:transparent;color:var(--muted);border:1px solid var(--border);
+  border-radius:var(--radius);padding:7px 14px;font:inherit;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.tabs button:hover,.btn:hover{color:var(--text)}
+.tabs button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+main{padding:20px;max-width:1500px;margin:0 auto}
+.tab{display:none}.tab.active{display:block}
+
+.layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;align-items:start}
+.layout>*,.cards>*,.chartwrap>*,.lookup-top>*{min-width:0}
+aside.inputs{position:sticky;top:76px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.panel h2{margin:0 0 12px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+.panel + .panel{margin-top:16px}
+.fields{display:grid;grid-template-columns:1fr;gap:10px}
+.field label{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}
+.field label .unit{color:var(--muted-2)}
+input,select{width:100%;background:var(--panel-alt);color:var(--text);border:1px solid var(--border);
+  border-radius:var(--radius);padding:7px 9px;font-size:14px}
+select{font-family:var(--font-ui)}
+input.bad{border-color:var(--fail)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.badge{font-size:10px;padding:1px 6px;border-radius:9px;background:var(--warn-soft);color:var(--warn);margin-left:6px}
+.hint{font-size:11px;color:var(--muted-2);margin-top:6px}
+.hidden{display:none!important}
+
+.banner{border-radius:var(--radius);padding:10px 14px;margin-bottom:16px;border:1px solid}
+.banner.ok{background:var(--pass-soft);border-color:var(--pass);color:var(--pass)}
+.banner.warn{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.banner.fail{background:var(--fail-soft);border-color:var(--fail);color:var(--fail)}
+.banner ul{margin:4px 0 0;padding-left:18px}
+
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.cards .panel,.chartwrap .panel,.lookup-top .panel{margin-top:0}
+.card dl{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;margin:0}
+.card dt{color:var(--muted);font-size:12px}
+.card dd{margin:0;text-align:right;font-family:var(--font-mono)}
+.card .u{color:var(--muted-2);font-size:11px;font-family:var(--font-ui)}
+.card dd.big{color:var(--accent);font-weight:600}
+
+.steps .step{border-top:1px solid var(--border-soft);padding:10px 0}
+.steps .step:first-of-type{border-top:0;padding-top:0}
+.steps h3{margin:0 0 6px;font-size:13px;color:var(--accent);font-weight:600}
+.eq{display:grid;grid-template-columns:minmax(220px,1fr) minmax(260px,1.6fr) minmax(120px,auto);gap:2px 16px;
+  padding:4px 0;font-family:var(--font-mono);font-size:12.5px}
+.eq .sym{color:var(--muted)}.eq .res{color:var(--text);font-weight:600;text-align:right}
+.eq .sub{color:#C9D6E6;overflow-wrap:anywhere}
+
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th{position:sticky;top:0;background:var(--panel-raise);color:var(--muted);font-weight:600;text-align:right;
+  padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;font-family:var(--font-ui)}
+td{padding:4px 8px;text-align:right;border-bottom:1px solid var(--border-soft);white-space:nowrap}
+tr.hit td{background:var(--accent-soft);color:var(--accent)}
+tr.near td{background:var(--warn-soft)}
+.tall{max-height:560px;overflow:auto}
+
+.chartwrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:20px;align-items:start}
+svg.chart{width:100%;height:auto;display:block;background:var(--panel-alt);border-radius:var(--radius)}
+svg.chart text{fill:var(--muted);font:11px var(--font-mono)}
+svg.chart .grid{stroke:var(--border-soft);stroke-width:1}
+svg.chart .axis{stroke:var(--muted-2);stroke-width:1}
+.legend div{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.sw{width:26px;height:0;border-top:3px solid}
+.readout{font-family:var(--font-mono);font-size:12.5px;white-space:pre;color:var(--text)}
+
+.lookup-top{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;margin-bottom:16px}
+.roots{font-family:var(--font-mono);font-size:13px}
+.roots .root{padding:8px 10px;border:1px solid var(--accent);border-radius:var(--radius);margin-bottom:8px;background:var(--accent-soft)}
+footer{color:var(--muted-2);font-size:11px;text-align:center;padding:20px}
+
+@media (max-width:1099px){
+  .layout,.chartwrap,.lookup-top{grid-template-columns:minmax(0,1fr)}
+  aside.inputs{position:static}
+  .fields{grid-template-columns:1fr 1fr}
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:699px){
+  main{padding:12px}
+  header{padding:10px 12px}
+  .tabs{margin-left:0;width:100%}
+  .fields,.cards{grid-template-columns:minmax(0,1fr)}
+  .eq{grid-template-columns:1fr}.eq .res{text-align:left}
+}
+@media print{
+  :root{--bg:#fff;--panel:#fff;--panel-alt:#fff;--panel-raise:#eee;--border:#999;--border-soft:#ccc;
+    --text:#000;--muted:#333;--muted-2:#555;--accent:#035;--accent-soft:#e6f0f0}
+  header{position:static}.tabs,.btn,#tab-chart,#tab-lookup{display:none!important}
+  #tab-calc{display:block!important}
+  .layout{grid-template-columns:1fr}aside.inputs{position:static}
+  .fields{grid-template-columns:repeat(4,1fr)}.cards{grid-template-columns:repeat(3,1fr)}
+  .eq .sub{color:#000}.panel{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Partial-Flow Pipe Calculator</h1>
+    <div class="sub">Manning's equation · constant n · circular / elliptical / rectangular · US customary</div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="calc">Calculator</button>
+    <button role="tab" aria-selected="false" data-tab="chart">Chart</button>
+    <button role="tab" aria-selected="false" data-tab="lookup">Lookup Table</button>
+    <button class="btn" id="print" type="button">Print</button>
+  </nav>
+</header>
+
+<main>
+<!-- ============ CALCULATOR ============ -->
+<section class="tab active" id="tab-calc" role="tabpanel">
+  <div class="layout">
+    <aside class="inputs">
+      <div class="panel">
+        <h2>Design inputs</h2>
+        <div class="fields">
+          <div class="field"><label for="Q">Design Q (total) <span class="unit">cfs</span></label><input id="Q" type="number" step="any" value="10"></div>
+          <div class="field"><label for="N">Number of barrels <span class="unit">—</span></label><input id="N" type="number" step="1" min="1" value="1"></div>
+          <div class="field"><label for="us">U/S invert <span class="unit">ft</span></label><input id="us" type="number" step="any" value="100.00"></div>
+          <div class="field"><label for="ds">D/S invert <span class="unit">ft</span></label><input id="ds" type="number" step="any" value="99.00"></div>
+          <div class="field"><label for="L">Pipe length <span class="unit">ft</span></label><input id="L" type="number" step="any" value="100"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Pipe</h2>
+        <div class="fields">
+          <div class="field"><label for="shape">Shape</label>
+            <select id="shape">
+              <option value="circular">Circular</option>
+              <option value="elliptical">Elliptical (horizontal)</option>
+              <option value="rectangular">Rectangular (closed box)</option>
+            </select></div>
+          <div class="field"><label for="size">Size / series <span class="unit" id="sizeUnit"></span></label><select id="size"></select></div>
+          <div class="field hidden" id="customCirc"><label for="cD">Diameter <span class="unit">in</span></label><input id="cD" type="number" step="any" value="24"></div>
+          <div class="field hidden" id="customSR"><label>Span × rise <span class="unit" id="srUnit">in</span></label>
+            <div class="pair"><input id="cSpan" type="number" step="any" aria-label="span"><input id="cRise" type="number" step="any" aria-label="rise"></div></div>
+          <div class="field"><label for="mat">Material</label><select id="mat"></select></div>
+          <div class="field"><label for="n">Manning's n <span id="nBadge" class="badge hidden">custom n</span></label><input id="n" type="number" step="0.001" value="0.013"></div>
+        </div>
+        <div class="hint" id="matSource"></div>
+      </div>
+    </aside>
+
+    <div>
+      <div id="banner" class="banner ok"></div>
+      <div class="cards">
+        <div class="panel card"><h2>Full flow · per barrel</h2><dl id="cardFull"></dl></div>
+        <div class="panel card"><h2>Partial flow · normal depth</h2><dl id="cardPartial"></dl></div>
+        <div class="panel card"><h2>Ratios &amp; totals</h2><dl id="cardRatios"></dl></div>
+      </div>
+      <div class="panel steps" style="margin-top:16px"><h2>Step-by-step calculation</h2><div id="steps"></div></div>
+      <div class="panel" style="margin-top:16px"><h2>Normal depth — trial iteration (false position)</h2>
+        <div class="hint" style="margin:-6px 0 10px">Each trial interpolates y between the bracket [y_lo, y_hi] from the Q residuals, then keeps the half that still brackets Q_b. Stops when |ΔQ|/Q_b &lt; 1×10⁻⁹.</div>
+        <div class="scroll"><table id="iter"></table></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CHART ============ -->
+<section class="tab" id="tab-chart" role="tabpanel">
+  <div class="chartwrap">
+    <div class="panel"><h2 id="chartTitle">Q/Q<sub>f</sub> and V/V<sub>f</sub> vs y/D</h2><svg class="chart" id="chart" viewBox="0 0 720 520" role="img" aria-label="Hydraulic elements chart"></svg></div>
+    <div class="panel">
+      <h2>Legend</h2>
+      <div class="legend">
+        <div><span class="sw" style="border-color:var(--accent)"></span>Q / Q<sub>full</sub></div>
+        <div><span class="sw" style="border-color:var(--accent-2);border-top-style:dashed"></span>V / V<sub>full</sub></div>
+        <div><span class="sw" style="border-color:var(--warn);border-top-style:dotted"></span>Design depth</div>
+      </div>
+      <h2 style="margin-top:16px">Readout</h2>
+      <div class="readout" id="readout">Hover the chart.</div>
+      <div class="hint">Curves use the current shape and size (elliptical and rectangular curves depend on span:rise). n and S cancel out of the ratios.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LOOKUP ============ -->
+<section class="tab" id="tab-lookup" role="tabpanel">
+  <div class="lookup-top">
+    <div class="panel">
+      <h2>Interpolate depth</h2>
+      <div class="fields" style="grid-template-columns:1fr">
+        <div class="field"><label for="lkKind">I know…</label>
+          <select id="lkKind">
+            <option value="QQ">Q / Q_full (ratio)</option>
+            <option value="VV">V / V_full (ratio)</option>
+            <option value="Qp">Q_partial (cfs, per barrel)</option>
+            <option value="Vp">V_partial (ft/s)</option>
+          </select></div>
+        <div class="field"><label for="lkVal">Value <span class="unit" id="lkUnit">—</span></label><input id="lkVal" type="number" step="any" value="0.5"></div>
+      </div>
+      <div class="hint" id="lkPipe"></div>
+    </div>
+    <div class="panel"><h2>Result</h2><div class="roots" id="lkOut"></div></div>
+  </div>
+  <div class="panel"><h2 id="lkTitle">Hydraulic elements table</h2><div class="tall scroll"><table id="lkTable"></table></div></div>
+</section>
+</main>
+<footer>Single-file offline tool · Manning V = (1.486/n)·R<sup>2/3</sup>·S<sup>1/2</sup> · n constant with depth · elliptical P by Simpson's rule (4096 panels) · box haunches neglected</footer>
+
+<script>/* lib/pf-data.js */
+/* Partial-flow calculator — size series and materials (data only).
+ * Circular: nominal diameters, inches.
+ * Elliptical: horizontal elliptical span x rise, inches — MDSHA Table 4-6
+ *   (same list as docs/template-analysis/partial_flow_tables.py).
+ * Rectangular: ASTM C1433 precast box span x rise, feet (every span 3-12 ft,
+ *   rise 2 ft..span). Haunches neglected.
+ * Materials: MDSHA Table 4-13 "Manning's n Values for Pipes" (p 4-45),
+ *   design values. `shapes` limits where each appears in the dropdown.
+ */
+(function (root, factory) {
+  const data = factory();
+  if (typeof module === "object" && module.exports) module.exports = data;
+  else root.PF_DATA = data;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+  const circular = [12, 15, 18, 21, 24, 27, 30, 33, 36, 42, 48, 54, 60, 66, 72,
+    78, 84, 90, 96, 102, 108, 114, 120, 132, 144];
+  const elliptical = [[23, 14], [30, 19], [34, 22], [38, 24], [42, 27], [45, 29],
+    [53, 34], [60, 38], [68, 43], [76, 48], [83, 53], [91, 58], [98, 63],
+    [106, 68], [113, 72], [121, 77]].map(([span, rise]) => ({ span, rise }));
+  const rectangular = [];
+  for (let span = 3; span <= 12; span++)
+    for (let rise = 2; rise <= span; rise++) rectangular.push({ span, rise });
+
+  const C = ["circular"], CE = ["circular", "elliptical"], R = ["rectangular"];
+  const materials = [
+    { id: "concrete-pipe", label: "Concrete pipe (RCP)", n: 0.013, shapes: CE },
+    { id: "concrete-box", label: "Concrete box", n: 0.013, shapes: R },
+    { id: "spiral-rib", label: "Spiral rib metal", n: 0.013, shapes: C },
+    { id: "cmp", label: "Corrugated metal (2⅔×½, 3×1, 5×1, 6×1)", n: 0.024, shapes: C },
+    { id: "structural-plate", label: "Structural plate (6×2, 9×2½)", n: 0.035, shapes: C },
+    { id: "hdpe-smooth", label: "HDPE smooth (Type S)", n: 0.013, shapes: C },
+    { id: "hdpe-corr", label: "HDPE corrugated (Type C)", n: 0.024, shapes: C },
+    { id: "pvc", label: "PVC smooth", n: 0.013, shapes: C },
+    { id: "pp", label: "Polypropylene smooth", n: 0.013, shapes: C },
+  ];
+  const source = "MDSHA Highway Drainage Manual, Table 4-13 (p 4-45), design n";
+  return { circular, elliptical, rectangular, materials, source };
+});
+
+</script>
+<script>/* lib/pf-engine.js */
+/* Partial-flow pipe hydraulics engine. Pure functions, no DOM.
+ * Units: ft, cfs, ft/s. Manning's n constant with depth.
+ * Spec: docs/superpowers/specs/2026-12-04-partial-flow-calculator-design.md
+ */
+(function (root, factory) {
+  const PF = factory();
+  if (typeof module === "object" && module.exports) module.exports = PF;
+  else root.PF = PF;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+  const K = 1.486, G = 32.174, PANELS = 4096;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  function simpson(f, lo, hi, n) {
+    if (hi <= lo) return 0;
+    const h = (hi - lo) / n;
+    let s = f(lo) + f(hi);
+    for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(lo + i * h);
+    return (s * h) / 3;
+  }
+
+  // Ramanujan II: P = π(a+b)[1 + 3h/(10 + √(4 − 3h))], h = ((a−b)/(a+b))².
+  function ramanujan2(a, b) {
+    const h = ((a - b) / (a + b)) ** 2;
+    return Math.PI * (a + b) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+  }
+
+  // ---------- sections ----------
+  function makeSection(shape, dims) {
+    if (shape === "circular") {
+      const D = dims.D;
+      return {
+        shape, rise: D, span: D,
+        full: { A: (Math.PI * D * D) / 4, P: Math.PI * D },
+        geom(y) {
+          y = clamp(y, 0, D);
+          const th = 2 * Math.acos(1 - (2 * y) / D);
+          return { A: (D * D * (th - Math.sin(th))) / 8, P: (D * th) / 2, T: D * Math.sin(th / 2), theta: th };
+        },
+      };
+    }
+    if (shape === "elliptical") {
+      const a = dims.span / 2, b = dims.rise / 2;
+      const f = (p) => Math.sqrt(a * a * Math.cos(p) ** 2 + b * b * Math.sin(p) ** 2);
+      return {
+        shape, rise: dims.rise, span: dims.span, a, b,
+        full: { A: Math.PI * a * b, P: ramanujan2(a, b) },
+        geom(y) {
+          const z = clamp(y - b, -b, b);
+          const A = (2 * a / b) * ((z / 2) * Math.sqrt(Math.max(0, b * b - z * z))
+            + (b * b / 2) * Math.asin(clamp(z / b, -1, 1)) + (Math.PI * b * b) / 4);
+          const phi = Math.acos(clamp(-z / b, -1, 1));
+          const P = 2 * simpson(f, 0, phi, PANELS);
+          const T = 2 * a * Math.sqrt(Math.max(0, 1 - (z * z) / (b * b)));
+          return { A, P, T, z, phi };
+        },
+      };
+    }
+    if (shape === "rectangular") {
+      const B = dims.span, H = dims.rise;
+      return {
+        shape, rise: H, span: B,
+        full: { A: B * H, P: 2 * B + 2 * H },
+        geom(y) {
+          if (y >= H) return { A: B * H, P: 2 * B + 2 * H, T: 0 };
+          y = Math.max(0, y);
+          return { A: B * y, P: B + 2 * y, T: B };
+        },
+      };
+    }
+    throw new Error("unknown shape " + shape);
+  }
+
+  // ---------- Manning ----------
+  const manningV = (R, n, S) => (K / n) * Math.pow(R, 2 / 3) * Math.sqrt(S);
+
+  function fullFlow(sec, n, S) {
+    const { A, P } = sec.full, R = A / P, V = manningV(R, n, S);
+    return { A, P, R, V, Q: V * A };
+  }
+
+  function state(sec, n, S, y) {
+    const g = sec.geom(y);
+    if (!(g.A > 0)) return { y, yD: y / sec.rise, A: 0, P: 0, R: 0, V: 0, Q: 0, T: g.T, Fr: null, g };
+    const R = g.A / g.P, V = manningV(R, n, S);
+    const Fr = g.T > 0 ? V / Math.sqrt((G * g.A) / g.T) : null;
+    return { y, yD: y / sec.rise, A: g.A, P: g.P, R, V, Q: V * g.A, T: g.T, Fr, g };
+  }
+
+  function peak(sec, n, S) {
+    if (sec.shape === "rectangular") {
+      const y = sec.rise * (1 - 1e-9);
+      return { y, Q: state(sec, n, S, y).Q };
+    }
+    const phi = (Math.sqrt(5) - 1) / 2, q = (y) => state(sec, n, S, y).Q;
+    let lo = 0.5 * sec.rise, hi = sec.rise;
+    let x1 = hi - phi * (hi - lo), x2 = lo + phi * (hi - lo), f1 = q(x1), f2 = q(x2);
+    for (let i = 0; i < 80; i++) {
+      if (f1 < f2) { lo = x1; x1 = x2; f1 = f2; x2 = lo + phi * (hi - lo); f2 = q(x2); }
+      else { hi = x2; x2 = x1; f2 = f1; x1 = hi - phi * (hi - lo); f1 = q(x1); }
+    }
+    const y = (lo + hi) / 2;
+    return { y, Q: q(y) };
+  }
+
+  // False position (Illinois) on Q(y) - Qb over [0, y_peak], where Q is monotonic.
+  function normalDepth(sec, n, S, Qb) {
+    const pk = peak(sec, n, S), f = fullFlow(sec, n, S);
+    const out = { status: "ok", y: null, unstable: false, peak: pk, iterations: [] };
+    if (Qb > pk.Q) { out.status = "surcharged"; return out; }
+    let lo = 0, hi = pk.y, flo = -Qb, fhi = pk.Q - Qb, side = 0, y = hi;
+    for (let i = 1; i <= 100; i++) {
+      y = (lo * fhi - hi * flo) / (fhi - flo);
+      const st = state(sec, n, S, y), dQ = st.Q - Qb;
+      out.iterations.push({ i, lo, hi, y, yD: y / sec.rise, A: st.A, P: st.P, R: st.R, Q: st.Q, dQ, pct: (100 * dQ) / Qb });
+      if (Math.abs(dQ) / Qb < 1e-9 || hi - lo < 1e-12 * sec.rise) break;
+      if (dQ < 0) { lo = y; flo = dQ; if (side === -1) fhi /= 2; side = -1; }
+      else { hi = y; fhi = dQ; if (side === 1) flo /= 2; side = 1; }
+    }
+    out.y = y;
+    out.unstable = Qb > f.Q;
+    return out;
+  }
+
+  function ratioTable(sec) {
+    const f = fullFlow(sec, 1, 1), rows = [];
+    for (let k = 1; k <= 100; k++) {
+      const yD = k / 100, st = state(sec, 1, 1, yD * sec.rise);
+      rows.push({ yD, AA: st.A / f.A, PP: st.P / f.P, RR: st.R / f.R, VV: st.V / f.V, QQ: st.Q / f.Q });
+    }
+    return rows;
+  }
+
+  // Every y/D where the piecewise-linear curve rows[key] crosses v (origin prepended).
+  function interpolateDetail(rows, key, v) {
+    const pts = [{ yD: 0, [key]: 0 }].concat(rows), hits = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1][key], b = pts[i][key];
+      if (a === b || (v - a) * (v - b) > 0) continue;
+      const yD = pts[i - 1].yD + ((v - a) / (b - a)) * (pts[i].yD - pts[i - 1].yD);
+      if (!hits.some((h) => Math.abs(h.yD - yD) < 1e-9)) hits.push({ yD, rowLo: i - 2, rowHi: i - 1 });
+    }
+    return hits.sort((p, q) => p.yD - q.yD);
+  }
+  const interpolateYD = (rows, key, v) => interpolateDetail(rows, key, v).map((h) => h.yD);
+
+  // ---------- solve + steps ----------
+  const fx = (x, d) => (x == null || !isFinite(x) ? "—" : Number(x).toFixed(d));
+  const line = (sym, sub, res) => ({ sym, sub, res });
+
+  function solve(inp) {
+    const errors = [];
+    const num = (v) => typeof v === "number" && isFinite(v);
+    if (!num(inp.Q) || inp.Q <= 0) errors.push("Design Q must be greater than 0.");
+    if (!num(inp.L) || inp.L <= 0) errors.push("Pipe length must be greater than 0.");
+    if (!num(inp.usInv) || !num(inp.dsInv)) errors.push("Enter both invert elevations.");
+    else if (inp.usInv <= inp.dsInv) errors.push("U/S invert must be above D/S invert (slope must be positive).");
+    if (!Number.isInteger(inp.N) || inp.N < 1) errors.push("Number of barrels must be a whole number ≥ 1.");
+    if (!num(inp.n) || inp.n <= 0) errors.push("Manning's n must be greater than 0.");
+    const d = inp.dims || {};
+    const dimsOk = inp.shape === "circular" ? d.D > 0 : d.span > 0 && d.rise > 0;
+    if (!dimsOk) errors.push("Enter a positive pipe size.");
+    if (errors.length) return { errors };
+
+    const S = (inp.usInv - inp.dsInv) / inp.L, Qb = inp.Q / inp.N, n = inp.n, N = inp.N;
+    const sec = makeSection(inp.shape, d);
+    const full = fullFlow(sec, n, S), nd = normalDepth(sec, n, S, Qb);
+    const partial = nd.status === "ok" ? state(sec, n, S, nd.y) : null;
+    const ratios = partial ? { QQ: partial.Q / full.Q, VV: partial.V / full.V, AA: partial.A / full.A, RR: partial.R / full.R } : null;
+
+    const steps = [];
+    steps.push({ title: "1. Slope", lines: [line("S = (Inv_US − Inv_DS) / L",
+      `S = (${fx(inp.usInv, 3)} − ${fx(inp.dsInv, 3)}) / ${fx(inp.L, 2)}`, `${fx(S, 5)} ft/ft (${fx(100 * S, 3)} %)`)] });
+    steps.push({ title: "2. Flow per barrel", lines: [line("Q_b = Q / N", `Q_b = ${fx(inp.Q, 3)} / ${N}`, `${fx(Qb, 3)} cfs`)] });
+
+    const F = [];
+    if (sec.shape === "circular") {
+      const D = sec.rise;
+      F.push(line("A_f = π·D² / 4", `A_f = π·(${fx(D, 4)})² / 4`, `${fx(full.A, 4)} ft²`));
+      F.push(line("P_f = π·D", `P_f = π·${fx(D, 4)}`, `${fx(full.P, 4)} ft`));
+    } else if (sec.shape === "elliptical") {
+      F.push(line("a = span / 2,  b = rise / 2", `a = ${fx(sec.span, 4)} / 2,  b = ${fx(sec.rise, 4)} / 2`, `a = ${fx(sec.a, 4)} ft,  b = ${fx(sec.b, 4)} ft`));
+      F.push(line("A_f = π·a·b", `A_f = π·${fx(sec.a, 4)}·${fx(sec.b, 4)}`, `${fx(full.A, 4)} ft²`));
+      const h = ((sec.a - sec.b) / (sec.a + sec.b)) ** 2;
+      F.push(line("h = ((a − b)/(a + b))²", `h = ((${fx(sec.a, 4)} − ${fx(sec.b, 4)})/(${fx(sec.a, 4)} + ${fx(sec.b, 4)}))²`, fx(h, 6)));
+      F.push(line("P_f = π(a + b)·[1 + 3h / (10 + √(4 − 3h))]  (Ramanujan II)",
+        `P_f = π(${fx(sec.a, 4)} + ${fx(sec.b, 4)})·[1 + 3·${fx(h, 6)} / (10 + √(4 − 3·${fx(h, 6)}))]`, `${fx(full.P, 4)} ft`));
+    } else {
+      F.push(line("A_f = B·H", `A_f = ${fx(sec.span, 3)}·${fx(sec.rise, 3)}`, `${fx(full.A, 4)} ft²`));
+      F.push(line("P_f = 2B + 2H  (closed box, haunches neglected)", `P_f = 2·${fx(sec.span, 3)} + 2·${fx(sec.rise, 3)}`, `${fx(full.P, 4)} ft`));
+    }
+    F.push(line("R_f = A_f / P_f", `R_f = ${fx(full.A, 4)} / ${fx(full.P, 4)}`, `${fx(full.R, 4)} ft`));
+    F.push(line("V_f = (1.486 / n)·R_f^(2/3)·S^(1/2)",
+      `V_f = (1.486 / ${fx(n, 4)})·(${fx(full.R, 4)})^(2/3)·(${fx(S, 5)})^(1/2)`, `${fx(full.V, 3)} ft/s`));
+    F.push(line("Q_f = V_f·A_f", `Q_f = ${fx(full.V, 3)}·${fx(full.A, 4)}`, `${fx(full.Q, 3)} cfs per barrel`));
+    if (N > 1) F.push(line("Q_f,total = N·Q_f", `Q_f,total = ${N}·${fx(full.Q, 3)}`, `${fx(N * full.Q, 3)} cfs`));
+    steps.push({ title: "3. Full flow (per barrel)", lines: F });
+
+    const pkLabel = sec.shape === "rectangular" ? "just below the top slab" : "golden-section search on Q(y)";
+    steps.push({ title: "4. Maximum open-channel capacity", lines: [
+      line(`Q_peak = max Q(y)  (${pkLabel})`, `y_peak = ${fx(nd.peak.y, 4)} ft  (y/D = ${fx(nd.peak.y / sec.rise, 4)})`,
+        `${fx(nd.peak.Q, 3)} cfs (${fx(nd.peak.Q / full.Q, 4)}·Q_f)`)] });
+
+    if (nd.status === "surcharged") {
+      steps.push({ title: "5. Normal depth — SURCHARGED", lines: [line("Q_b > Q_peak",
+        `${fx(Qb, 3)} > ${fx(nd.peak.Q, 3)} cfs: no open-channel normal depth; the pipe flows full under pressure (use full-flow values, check the HGL)`, "SURCHARGED")] });
+      return { errors, S, Qb, sec, full, nd, partial, ratios, steps };
+    }
+
+    const last = nd.iterations[nd.iterations.length - 1];
+    steps.push({ title: "5. Normal depth (trial iteration)", lines: [
+      line("y_n: find y such that Q(y) = (1.486/n)·A(y)·R(y)^(2/3)·S^(1/2) = Q_b",
+        `false position on [0, ${fx(nd.peak.y, 4)}] ft, ${nd.iterations.length} trials (see table)`,
+        `${fx(nd.y, 4)} ft  (ΔQ ${last.dQ.toExponential(1)} cfs)`)] });
+
+    const p = partial, Pl = [], g = p.g, y = nd.y;
+    if (sec.shape === "circular") {
+      const D = sec.rise;
+      Pl.push(line("θ = 2·acos(1 − 2y/D)", `θ = 2·acos(1 − 2·${fx(y, 4)} / ${fx(D, 4)})`, `${fx(g.theta, 4)} rad`));
+      Pl.push(line("A = D²·(θ − sin θ) / 8", `A = (${fx(D, 4)})²·(${fx(g.theta, 4)} − sin ${fx(g.theta, 4)}) / 8`, `${fx(p.A, 4)} ft²`));
+      Pl.push(line("P = D·θ / 2", `P = ${fx(D, 4)}·${fx(g.theta, 4)} / 2`, `${fx(p.P, 4)} ft`));
+      Pl.push(line("T = D·sin(θ/2)", `T = ${fx(D, 4)}·sin(${fx(g.theta / 2, 4)})`, `${fx(p.T, 4)} ft`));
+    } else if (sec.shape === "elliptical") {
+      const a = sec.a, b = sec.b;
+      Pl.push(line("z = y − b", `z = ${fx(y, 4)} − ${fx(b, 4)}`, `${fx(g.z, 4)} ft`));
+      Pl.push(line("A = (2a/b)·[(z/2)·√(b² − z²) + (b²/2)·asin(z/b) + π·b²/4]",
+        `A = (2·${fx(a, 4)}/${fx(b, 4)})·[(${fx(g.z, 4)}/2)·√(${fx(b, 4)}² − ${fx(g.z, 4)}²) + (${fx(b, 4)}²/2)·asin(${fx(g.z / b, 4)}) + π·${fx(b, 4)}²/4]`,
+        `${fx(p.A, 4)} ft²`));
+      Pl.push(line("P = 2·∫₀^φ₁ √(a²cos²φ + b²sin²φ) dφ,  φ₁ = acos(−z/b)",
+        `φ₁ = acos(${fx(-g.z / b, 4)}) = ${fx(g.phi, 4)} rad;  Simpson's rule, ${PANELS} panels`, `${fx(p.P, 4)} ft`));
+      Pl.push(line("T = 2a·√(1 − z²/b²)", `T = 2·${fx(a, 4)}·√(1 − ${fx(g.z, 4)}²/${fx(b, 4)}²)`, `${fx(p.T, 4)} ft`));
+    } else {
+      Pl.push(line("A = B·y", `A = ${fx(sec.span, 3)}·${fx(y, 4)}`, `${fx(p.A, 4)} ft²`));
+      Pl.push(line("P = B + 2y  (water below top slab)", `P = ${fx(sec.span, 3)} + 2·${fx(y, 4)}`, `${fx(p.P, 4)} ft`));
+      Pl.push(line("T = B", `T = ${fx(sec.span, 3)}`, `${fx(p.T, 4)} ft`));
+    }
+    Pl.push(line("R = A / P", `R = ${fx(p.A, 4)} / ${fx(p.P, 4)}`, `${fx(p.R, 4)} ft`));
+    Pl.push(line("V = (1.486 / n)·R^(2/3)·S^(1/2)", `V = (1.486 / ${fx(n, 4)})·(${fx(p.R, 4)})^(2/3)·(${fx(S, 5)})^(1/2)`, `${fx(p.V, 3)} ft/s`));
+    Pl.push(line("Q = V·A  (check = Q_b)", `Q = ${fx(p.V, 3)}·${fx(p.A, 4)}`, `${fx(p.Q, 3)} cfs`));
+    Pl.push(line("Fr = V / √(g·A/T)", p.Fr == null ? "T = 0" : `Fr = ${fx(p.V, 3)} / √(32.174·${fx(p.A, 4)}/${fx(p.T, 4)})`,
+      p.Fr == null ? "—" : `${fx(p.Fr, 3)} (${p.Fr < 1 ? "subcritical" : "supercritical"})`));
+    steps.push({ title: "6. Partial flow at normal depth", lines: Pl });
+
+    steps.push({ title: "7. Ratios", lines: [
+      line("y/D", `${fx(y, 4)} / ${fx(sec.rise, 4)}`, fx(p.yD, 4)),
+      line("Q/Q_f", `${fx(p.Q, 3)} / ${fx(full.Q, 3)}`, fx(ratios.QQ, 4)),
+      line("V/V_f", `${fx(p.V, 3)} / ${fx(full.V, 3)}`, fx(ratios.VV, 4)),
+      line("A/A_f", `${fx(p.A, 4)} / ${fx(full.A, 4)}`, fx(ratios.AA, 4)),
+      line("R/R_f", `${fx(p.R, 4)} / ${fx(full.R, 4)}`, fx(ratios.RR, 4)),
+    ] });
+    return { errors, S, Qb, sec, full, nd, partial, ratios, steps };
+  }
+
+  return { makeSection, manningV, fullFlow, state, peak, normalDepth, ratioTable,
+    interpolateDetail, interpolateYD, solve, fx };
+});
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const fx = PF.fx, D = PF_DATA;
+  let nCustom = false, last = null, rows = null;
+
+  // ---------- tabs ----------
+  document.querySelectorAll(".tabs [data-tab]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".tabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", x === b));
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
+  }));
+  $("print").addEventListener("click", () => window.print());
+
+  // ---------- size + material lists ----------
+  function fillSizes() {
+    const sh = $("shape").value, sel = $("size");
+    let opts, def;
+    if (sh === "circular") { opts = D.circular.map((d) => [String(d), d + " in"]); def = "24"; $("sizeUnit").textContent = "diameter"; }
+    else if (sh === "elliptical") { opts = D.elliptical.map((s) => [s.span + "x" + s.rise, s.span + " × " + s.rise + " in"]); def = "38x24"; $("sizeUnit").textContent = "span × rise"; }
+    else { opts = D.rectangular.map((s) => [s.span + "x" + s.rise, s.span + " × " + s.rise + " ft"]); def = "4x3"; $("sizeUnit").textContent = "span × rise"; }
+    sel.innerHTML = opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("") + '<option value="custom">Custom…</option>';
+    sel.value = def;
+    $("srUnit").textContent = sh === "rectangular" ? "ft" : "in";
+    const [s0, r0] = def.split("x").map(Number);
+    if (sh !== "circular") { $("cSpan").value = s0; $("cRise").value = r0; }
+    showCustom();
+  }
+  function showCustom() {
+    const custom = $("size").value === "custom", sh = $("shape").value;
+    $("customCirc").classList.toggle("hidden", !(custom && sh === "circular"));
+    $("customSR").classList.toggle("hidden", !(custom && sh !== "circular"));
+  }
+  function fillMaterials() {
+    const sh = $("shape").value, list = D.materials.filter((m) => m.shapes.includes(sh));
+    $("mat").innerHTML = list.map((m) => `<option value="${m.id}">${m.label} — n ${m.n.toFixed(3)}</option>`).join("");
+    setN();
+  }
+  function setN() {
+    const m = D.materials.find((x) => x.id === $("mat").value);
+    $("n").value = m.n.toFixed(3); nCustom = false; $("nBadge").classList.add("hidden");
+  }
+  $("matSource").textContent = "n source: " + D.source + ".";
+
+  // ---------- read inputs ----------
+  const v = (id) => { const s = $(id).value.trim(); return s === "" ? NaN : Number(s); };
+  function dims() {
+    const sh = $("shape").value, sz = $("size").value;
+    if (sh === "circular") return { D: (sz === "custom" ? v("cD") : Number(sz)) / 12 };
+    let span, rise;
+    if (sz === "custom") { span = v("cSpan"); rise = v("cRise"); } else [span, rise] = sz.split("x").map(Number);
+    const k = sh === "rectangular" ? 1 : 1 / 12;
+    return { span: span * k, rise: rise * k };
+  }
+  function sizeLabel(sec) {
+    if (sec.shape === "circular") return fx(sec.rise * 12, 1) + " in circular";
+    if (sec.shape === "elliptical") return fx(sec.span * 12, 0) + " × " + fx(sec.rise * 12, 0) + " in elliptical";
+    return fx(sec.span, 2) + " × " + fx(sec.rise, 2) + " ft box";
+  }
+
+  // ---------- render: calculator ----------
+  const dl = (items) => items.map(([k, val, u, big]) =>
+    `<dt>${k}</dt><dd class="${big ? "big" : ""}">${val}</dd><dd class="u">${u || ""}</dd>`).join("");
+
+  function render() {
+    const inp = { Q: v("Q"), usInv: v("us"), dsInv: v("ds"), L: v("L"), N: v("N"),
+      shape: $("shape").value, dims: dims(), n: v("n") };
+    const r = PF.solve(inp);
+    const ban = $("banner");
+    if (r.errors.length) {
+      ban.className = "banner fail";
+      ban.innerHTML = "<strong>Check inputs</strong><ul>" + r.errors.map((e) => "<li>" + e + "</li>").join("") + "</ul>";
+      ["cardFull", "cardPartial", "cardRatios", "steps", "iter"].forEach((id) => ($(id).innerHTML = ""));
+      last = null; renderChart(); renderLookup(); return;
+    }
+    last = r;
+    const { full: f, nd, partial: p, sec } = r, N = inp.N;
+    if (nd.status === "surcharged") {
+      ban.className = "banner fail";
+      ban.innerHTML = `<strong>Surcharged — pressure flow.</strong> Q per barrel ${fx(r.Qb, 2)} cfs exceeds the maximum open-channel capacity Q_peak = ${fx(nd.peak.Q, 2)} cfs (${fx(nd.peak.Q / f.Q, 3)}·Q_full). No normal depth exists; upsize, add barrels, or check the HGL.`;
+    } else if (nd.unstable) {
+      ban.className = "banner warn";
+      ban.innerHTML = `<strong>Unstable zone.</strong> Q per barrel (${fx(r.Qb, 2)} cfs) exceeds Q_full (${fx(f.Q, 2)} cfs); normal depth y/D = ${fx(p.yD, 3)} is above the full-flow intersection. A small increase in Q or a disturbance can seal the pipe.`;
+    } else {
+      ban.className = "banner ok";
+      ban.innerHTML = `<strong>Open-channel flow.</strong> ${sizeLabel(sec)} · normal depth y = ${fx(p.y, 3)} ft (${fx(p.y * 12, 2)} in), y/D = ${fx(p.yD, 3)}, ${fx(100 * r.ratios.QQ, 1)}% of full-flow capacity.`;
+    }
+    $("cardFull").innerHTML = dl([["Area A_f", fx(f.A, 4), "ft²"], ["Wetted perim. P_f", fx(f.P, 4), "ft"],
+      ["Hyd. radius R_f", fx(f.R, 4), "ft"], ["Velocity V_f", fx(f.V, 3), "ft/s", 1], ["Capacity Q_f", fx(f.Q, 3), "cfs", 1]]);
+    $("cardPartial").innerHTML = p ? dl([["Depth y", fx(p.y, 4), "ft", 1], ["", fx(p.y * 12, 2), "in"], ["y/D", fx(p.yD, 4), "", 1],
+      ["Area A", fx(p.A, 4), "ft²"], ["Wetted perim. P", fx(p.P, 4), "ft"], ["Hyd. radius R", fx(p.R, 4), "ft"],
+      ["Velocity V", fx(p.V, 3), "ft/s", 1], ["Flow Q", fx(p.Q, 3), "cfs"], ["Top width T", fx(p.T, 3), "ft"],
+      ["Froude Fr", p.Fr == null ? "—" : fx(p.Fr, 3), p.Fr == null ? "" : p.Fr < 1 ? "subcrit." : "supercrit."]])
+      : dl([["Status", "Surcharged", ""], ["Q_peak", fx(nd.peak.Q, 3), "cfs"], ["Full-flow V", fx(r.Qb / f.A, 3), "ft/s (Q_b/A_f)"]]);
+    $("cardRatios").innerHTML = dl([["Slope S", fx(r.S, 5), "ft/ft"], ["Q per barrel", fx(r.Qb, 3), "cfs"],
+      ...(p ? [["Q/Q_f", fx(r.ratios.QQ, 4), "", 1], ["V/V_f", fx(r.ratios.VV, 4), "", 1], ["A/A_f", fx(r.ratios.AA, 4), ""], ["R/R_f", fx(r.ratios.RR, 4), ""]] : []),
+      ["Barrels N", String(N), ""], ["Total Q_full", fx(N * f.Q, 3), "cfs"], ["Q_peak / barrel", fx(nd.peak.Q, 3), "cfs"]]);
+
+    $("steps").innerHTML = r.steps.map((s) => `<div class="step"><h3>${s.title}</h3>` +
+      s.lines.map((l) => `<div class="eq"><span class="sym">${l.sym}</span><span class="sub">${l.sub}</span><span class="res">= ${l.res}</span></div>`).join("") + "</div>").join("");
+
+    const it = nd.iterations;
+    $("iter").innerHTML = it.length
+      ? "<thead><tr><th>#</th><th>y_lo ft</th><th>y_hi ft</th><th>y trial ft</th><th>y/D</th><th>A ft²</th><th>P ft</th><th>R ft</th><th>Q calc cfs</th><th>ΔQ = Q − Q_b</th><th>% error</th></tr></thead><tbody>" +
+        it.map((t, k) => `<tr class="${k === it.length - 1 ? "hit" : ""}"><td>${t.i}</td><td>${fx(t.lo, 5)}</td><td>${fx(t.hi, 5)}</td><td>${fx(t.y, 5)}</td><td>${fx(t.yD, 4)}</td><td>${fx(t.A, 4)}</td><td>${fx(t.P, 4)}</td><td>${fx(t.R, 4)}</td><td>${fx(t.Q, 4)}</td><td>${fx(t.dQ, 5)}</td><td>${t.pct.toExponential(2)}</td></tr>`).join("") + "</tbody>"
+      : "<tbody><tr><td style='text-align:left'>No iteration — design Q exceeds Q_peak (surcharged).</td></tr></tbody>";
+    renderChart(); renderLookup();
+  }
+
+  // ---------- chart ----------
+  const W = 720, H = 520, M = { l: 58, r: 20, t: 18, b: 48 };
+  function renderChart() {
+    const svg = $("chart");
+    if (!last) { svg.innerHTML = ""; rows = null; return; }
+    rows = PF.ratioTable(last.sec);
+    const xmax = Math.max(1.2, Math.ceil(Math.max(...rows.map((r) => Math.max(r.QQ, r.VV))) * 10) / 10);
+    const X = (x) => M.l + (x / xmax) * (W - M.l - M.r), Y = (y) => H - M.b - y * (H - M.t - M.b);
+    let s = "";
+    for (let i = 0; i <= Math.round(xmax * 10); i++) { const x = i / 10; s += `<line class="grid" x1="${X(x)}" x2="${X(x)}" y1="${Y(0)}" y2="${Y(1)}"/><text x="${X(x)}" y="${Y(0) + 16}" text-anchor="middle">${x.toFixed(1)}</text>`; }
+    for (let i = 0; i <= 10; i++) { const y = i / 10; s += `<line class="grid" x1="${X(0)}" x2="${X(xmax)}" y1="${Y(y)}" y2="${Y(y)}"/><text x="${X(0) - 8}" y="${Y(y) + 4}" text-anchor="end">${y.toFixed(1)}</text>`; }
+    s += `<line class="axis" x1="${X(0)}" x2="${X(xmax)}" y1="${Y(0)}" y2="${Y(0)}"/><line class="axis" x1="${X(0)}" x2="${X(0)}" y1="${Y(0)}" y2="${Y(1)}"/>`;
+    s += `<line class="axis" x1="${X(1)}" x2="${X(1)}" y1="${Y(0)}" y2="${Y(1)}" stroke-dasharray="2 3"/>`;
+    s += `<text x="${(X(0) + X(xmax)) / 2}" y="${H - 10}" text-anchor="middle">Q/Q_full · V/V_full</text>`;
+    s += `<text transform="translate(16 ${(Y(0) + Y(1)) / 2}) rotate(-90)" text-anchor="middle">y / D (depth / rise)</text>`;
+    const path = (k) => "M" + [{ yD: 0, [k]: 0 }].concat(rows).map((r) => X(r[k]).toFixed(1) + "," + Y(r.yD).toFixed(1)).join("L");
+    s += `<path d="${path("QQ")}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>`;
+    s += `<path d="${path("VV")}" fill="none" stroke="var(--accent-2)" stroke-width="2.5" stroke-dasharray="7 5"/>`;
+    const p = last.partial;
+    if (p) {
+      const yy = Y(p.yD);
+      s += `<line x1="${X(0)}" x2="${X(xmax)}" y1="${yy}" y2="${yy}" stroke="var(--warn)" stroke-dasharray="2 3"/>`;
+      s += `<circle cx="${X(last.ratios.QQ)}" cy="${yy}" r="5.5" fill="var(--accent)" stroke="#000"/>`;
+      s += `<rect x="${X(last.ratios.VV) - 5}" y="${yy - 5}" width="10" height="10" fill="var(--accent-2)" stroke="#000"/>`;
+      s += `<text x="${X(xmax) - 4}" y="${yy - 6}" text-anchor="end" style="fill:var(--warn)">design y/D = ${fx(p.yD, 3)}</text>`;
+    }
+    s += `<line id="hov" x1="${X(0)}" x2="${X(xmax)}" y1="-10" y2="-10" stroke="var(--muted)" stroke-width="1"/>`;
+    svg.innerHTML = s;
+    $("chartTitle").innerHTML = `Q/Q<sub>f</sub> and V/V<sub>f</sub> vs y/D — ${sizeLabel(last.sec)}`;
+    svg.onmousemove = (e) => {
+      const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+      const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+      const yD = Math.round(((H - M.b - loc.y) / (H - M.t - M.b)) * 100) / 100;
+      if (yD < 0.01 || yD > 1) return;
+      const r = rows[Math.round(yD * 100) - 1], f = last.full;
+      const hov = $("hov"); hov.setAttribute("y1", Y(r.yD)); hov.setAttribute("y2", Y(r.yD));
+      $("readout").textContent = `y/D    ${fx(r.yD, 2)}\ny      ${fx(r.yD * last.sec.rise, 3)} ft\nQ/Qf   ${fx(r.QQ, 4)}\nV/Vf   ${fx(r.VV, 4)}\nQ      ${fx(r.QQ * f.Q, 3)} cfs\nV      ${fx(r.VV * f.V, 3)} ft/s`;
+    };
+  }
+
+  // ---------- lookup ----------
+  function renderLookup() {
+    const tbl = $("lkTable"), out = $("lkOut");
+    if (!last) { tbl.innerHTML = ""; out.textContent = "Fix the calculator inputs first."; return; }
+    if (!rows) rows = PF.ratioTable(last.sec);
+    const f = last.full, kind = $("lkKind").value, val = v("lkVal");
+    $("lkUnit").textContent = { QQ: "ratio", VV: "ratio", Qp: "cfs", Vp: "ft/s" }[kind];
+    $("lkPipe").textContent = `Pipe: ${sizeLabel(last.sec)}, n ${fx(v("n"), 3)}, S ${fx(last.S, 5)} → Q_full ${fx(f.Q, 3)} cfs, V_full ${fx(f.V, 3)} ft/s per barrel.`;
+    $("lkTitle").textContent = `Hydraulic elements table — ${sizeLabel(last.sec)}`;
+    const key = kind === "QQ" || kind === "Qp" ? "QQ" : "VV";
+    const ratio = kind === "Qp" ? val / f.Q : kind === "Vp" ? val / f.V : val;
+    const hits = isFinite(ratio) ? PF.interpolateDetail(rows, key, ratio) : [];
+    const hitRows = new Set(hits.flatMap((h) => [h.rowLo, h.rowHi]));
+    if (!isFinite(val)) out.textContent = "Enter a value.";
+    else if (!hits.length) {
+      const mx = Math.max(...rows.map((r) => r[key]));
+      out.innerHTML = `<div class="banner fail">No depth gives ${key === "QQ" ? "Q/Q_f" : "V/V_f"} = ${fx(ratio, 4)}. Range is 0 – ${fx(mx, 4)}${key === "QQ" ? " (above that the pipe surcharges)" : ""}.</div>`;
+    } else {
+      out.innerHTML = `<div class="hint" style="margin:0 0 8px">${key === "QQ" ? "Q/Q_f" : "V/V_f"} = ${fx(ratio, 4)}${hits.length > 1 ? " — <strong>two depths</strong> satisfy this (curve peaks below full)." : ""} Linear interpolation between highlighted rows.</div>` +
+        hits.map((h) => {
+          const y = h.yD * last.sec.rise, st = PF.state(last.sec, v("n"), last.S, y);
+          return `<div class="root">y/D = <strong>${fx(h.yD, 4)}</strong>   y = ${fx(y, 3)} ft (${fx(y * 12, 2)} in)<br>at that depth: Q = ${fx(st.Q, 3)} cfs, V = ${fx(st.V, 3)} ft/s, A = ${fx(st.A, 3)} ft²</div>`;
+        }).join("");
+    }
+    tbl.innerHTML = "<thead><tr><th>y/D</th><th>y ft</th><th>A/A_f</th><th>P/P_f</th><th>R/R_f</th><th>V/V_f</th><th>Q/Q_f</th><th>V ft/s</th><th>Q cfs</th></tr></thead><tbody>" +
+      rows.map((r, i) => `<tr class="${hitRows.has(i) ? "hit" : ""}"><td>${fx(r.yD, 2)}</td><td>${fx(r.yD * last.sec.rise, 3)}</td><td>${fx(r.AA, 4)}</td><td>${fx(r.PP, 4)}</td><td>${fx(r.RR, 4)}</td><td>${fx(r.VV, 4)}</td><td>${fx(r.QQ, 4)}</td><td>${fx(r.VV * f.V, 3)}</td><td>${fx(r.QQ * f.Q, 3)}</td></tr>`).join("") + "</tbody>";
+  }
+
+  // ---------- wiring ----------
+  $("shape").addEventListener("change", () => { fillSizes(); fillMaterials(); render(); });
+  $("size").addEventListener("change", () => { showCustom(); render(); });
+  $("mat").addEventListener("change", () => { setN(); render(); });
+  $("n").addEventListener("input", () => { nCustom = true; $("nBadge").classList.remove("hidden"); render(); });
+  ["Q", "N", "us", "ds", "L", "cD", "cSpan", "cRise"].forEach((id) => $(id).addEventListener("input", render));
+  ["lkKind", "lkVal"].forEach((id) => $(id).addEventListener("input", renderLookup));
+  fillSizes(); fillMaterials(); render();
+})();
+</script>
+</body>
+</html>

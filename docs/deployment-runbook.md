@@ -1,10 +1,11 @@
 # Deployment Runbook
 
-Operational runbook for the three apps deployed to GitHub Pages:
+Operational runbook for the four apps deployed to GitHub Pages:
 
 - **Storm drain design calculator** (`index.html` at root)
 - **HGL/EGL visualizer** (`visualizer.html` at root)
 - **QA/QC Checker** (`qa-qc-checker.html` at root)
+- **Partial-Flow Pipe Calculator** (`partial-flow.html` at root; standalone, shares no code with the others)
 
 All three are build artifacts of `main`: `gh-pages`'s files are byte-identical copies of the built HTML from `drainage-calculator/`, `visualizer/`, and `qa-qc-checker/`, which are themselves built from the paired `-dev.html` files via `build.js` / `build-visualizer.js` / `build-qaqc.js`. Never hand-edit `gh-pages` content — always re-copy from `main`.
 
@@ -13,6 +14,7 @@ All three are build artifacts of `main`: `gh-pages`'s files are byte-identical c
 - Calculator: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/
 - Visualizer: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/visualizer.html
 - QA/QC Checker: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/qa-qc-checker.html
+- Partial-Flow Pipe Calculator: https://khnguyen88.github.io/SD-HH-calculator-vc-v1/partial-flow.html
 
 ## Repo
 
@@ -25,6 +27,7 @@ GitHub Pages serves from the `gh-pages` branch, root (`/`). The branch contains:
 - `index.html` — byte-identical copy of `drainage-calculator/storm-drain-design-calculator.html` from `main`.
 - `visualizer.html` — byte-identical copy of `visualizer/storm-drain-visualizer.html` from `main` (the latter is built locally and is not committed to `main`; only the dev source is).
 - `qa-qc-checker.html` — byte-identical copy of `qa-qc-checker/qa-qc-checker.html` from `main` (also built locally; not committed to `main`).
+- `partial-flow.html` — byte-identical copy of `partial-flow-calculator/partial-flow-calculator.html` from `main` (committed on `main`).
 - `README.md` — small file pointing back at `main` and explaining that `gh-pages` is an artifact branch.
 
 No build step, no Actions workflow, no Jekyll. Pages serves the raw files at the site root.
@@ -78,6 +81,21 @@ Notes:
 - The calculator's built file **is** committed to `main` (unlike the visualizer). Commit it on `main` before copying to the worktree so the deployed artifact is reproducible from the commit SHA.
 - The `diff --cached --quiet` guard makes the commit a no-op when the built file didn't change (e.g., build was deterministic and nothing semantically changed).
 - The commit on `gh-pages` should be the only change; do not mix unrelated edits.
+
+## Redeploy Partial-Flow Calculator
+
+```bash
+git checkout main && git pull
+node partial-flow-calculator/build-pf.js
+npm --prefix partial-flow-calculator/pf-tests test   # confirm "fail 0"
+git add partial-flow-calculator/partial-flow-calculator.html
+git diff --cached --quiet || git commit -m "build: rebuild partial-flow calculator"
+git push origin main
+cp partial-flow-calculator/partial-flow-calculator.html ../gh-pages-deploy/partial-flow.html
+git -C ../gh-pages-deploy add partial-flow.html
+git -C ../gh-pages-deploy diff --cached --quiet || git -C ../gh-pages-deploy commit -m "Redeploy partial-flow calculator from main"
+git -C ../gh-pages-deploy push origin gh-pages
+```
 
 ## Redeploy Visualizer
 
