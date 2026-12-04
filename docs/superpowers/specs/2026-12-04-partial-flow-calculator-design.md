@@ -125,7 +125,7 @@ app's look but shares no code). Recompute on every input change; invalid input
 
 - Circular: Q_peak/Q_f = 1.0757 ± 0.001 at y/D 0.938 ± 0.002; V_peak/V_f =
   1.1397 ± 0.001 at y/D 0.81 ± 0.01; y/D 0.5 → Q/Q_f = 0.5 exactly.
-- Elliptical: A/A_f and P/P_f at y/rise 0.25/0.5/0.75 match
+- Elliptical: A/A_f and R/R_f at y/rise 0.25/0.5/0.75 match
   `docs/template-analysis/hds5_chart24_elliptical.csv` to 1e-4.
 - Rectangular: hand case 4×3 ft box, n 0.013, S 0.005, Q 40 cfs → y matches
   an independent Newton solve to 1e-6.
