@@ -1,7 +1,9 @@
 # Pending Follow-ups
 
 **Date opened:** 2026-12-04
-**Status:** Backlog — pick either item independently.
+**Status:** Closed 2026-12-04 — follow-up 2 at `b7cf5e6`, follow-up 1 at
+`de80a87` (option a, BL-BN), plus a shifter CF/DV-formula bug found in
+scope at `2d411a0`. See `docs/HANDOFF.md`.
 
 Captured at session end so the context isn't lost. Each item has enough
 background to pick up cold.

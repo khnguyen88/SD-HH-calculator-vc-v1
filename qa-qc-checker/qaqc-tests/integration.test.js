@@ -46,14 +46,11 @@ const ids = (run, s) =>
    that misfires, or a threshold that is too strict — investigate before
    adding to this list.
 
-   GEO-014 (added 2026-12-03): the I-5→EX-I-3 pipe has an invert drop of
-   only 0.04 ft at EX-I-3 (71.41 - 71.3677), below the 0.1 ft PGCo G-14/15
-   / MCDOT §4.2.4(2)(a) hard minimum. This is a real template defect in
-   template_advanced.xlsx (inherited from template_basic.xlsx). Surfaced
-   by the new GEO-014 rule, not caused by it. Documented as a baseline
-   fail here with a follow-up task to adjust the invert in a subsequent
-   spec; the Checker correctly flags it. */
-const GOLDEN_BASELINE_FAILS = ["GEO-014"];
+   GEO-014 history: the 2026-12-03 rule surfaced a real 0.04 ft invert
+   drop at EX-I-3. Fixed 2026-12-04 in build_golden.py
+   (fix_ex_i3_outbound_invert: outbound usInv 71.3677 -> 71.30, 0.11 ft
+   drop, warn-only). Baseline is empty again. */
+const GOLDEN_BASELINE_FAILS = [];
 
 test("the golden template produces no fails", async () => {
   const { run } = await checkFile(

@@ -1250,3 +1250,31 @@ def test_golden_cf_rules_idempotent(golden_built_twice):
         f"re-built golden has {bq_rule_count} CF rules on BQ "
         f"(expected 2 — one warn, one FAIL)"
     )
+
+
+def test_golden_sdc_cf_formulas_shift_with_their_ranges(golden_built):
+    """The Path A +3 shift must move CF rule formulas along with their
+    sqrefs. The WIP's Friction Slope highlight (Y10:Y98, formula $Z10 =
+    Actual Slope) once landed on AB10:AB98 still reading $Z10, which on
+    the shifted sheet is Flow Velocity."""
+    sdc = golden_built["STORM DRAIN COMPS"]
+    hdr = {sdc.cell(row=8, column=c).value: get_column_letter(c)
+           for c in range(1, sdc.max_column + 1)}
+    friction, actual = hdr["Friction Slope (%)"], hdr["Actual Slope (%)"]
+    formulas = [f for key, rules in sdc.conditional_formatting._cf_rules.items()
+                if str(key.sqref) == f"{friction}10:{friction}98"
+                for r in rules for f in (r.formula or [])]
+    assert f"${actual}10" in formulas, formulas
+
+
+def test_golden_sdc_dv_formulas_shift_with_their_ranges(golden_built):
+    """Same shift contract for data validation. The H3 storm-frequency
+    list keys on the county cell (WIP T3, moved to W3 by the +3 shift);
+    left at T3 it reads a blank cell and never offers the DC list."""
+    sdc = golden_built["STORM DRAIN COMPS"]
+    county = next(str(dv.sqref).split(":")[0]
+                  for dv in sdc.data_validations.dataValidation
+                  if dv.formula1 == "SelectCounty")
+    freq = next(dv.formula1 for dv in sdc.data_validations.dataValidation
+                if "StormFrequencyDC" in (dv.formula1 or ""))
+    assert freq.startswith(f"IF({county}="), (county, freq)

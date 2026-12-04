@@ -1576,6 +1576,22 @@ def _shift_sdc_sheet_metadata(dst, insert_at=15, shift_by=3):
         lambda m: f'<conditionalFormatting sqref="{shift_sqref(m.group(1))}"',
         after,
     )
+    # 2b. ...and the formulas inside CF rules and data validations.
+    # Shifting only the sqref left Friction Slope's highlight (WIP
+    # Y10:Y98 vs $Z10 = Actual Slope) on AB10:AB98 still reading $Z10 —
+    # Flow Velocity after the shift — and the H3 storm-frequency list
+    # keyed on T3 after the county cell moved to W3. Local refs in
+    # sheet-level CF/DV are SDC refs.
+    after = re.sub(
+        r'<(conditionalFormatting|dataValidation)\b.*?</\1>',
+        lambda blk: re.sub(
+            r'(<formula[12]?>)(.*?)(</formula[12]?>)',
+            lambda f: f.group(1) + _shift_refs_to_sdc(
+                f.group(2), "STORM DRAIN COMPS",
+                insert_at=insert_at, amount=shift_by) + f.group(3),
+            blk.group(0), flags=re.S),
+        after, flags=re.S,
+    )
     # 3. dataValidation: <dataValidation ... sqref="...">
     after = re.sub(
         r'(<dataValidation [^>]*?sqref=")([^"]+)(")',
@@ -1863,8 +1879,29 @@ def main(src, dst):
             "newStartCol": "BO",
         },
     )
+    fix_ex_i3_outbound_invert(wb2["STORM DRAIN COMPS"])
     wb2.save(dst)
     print(f"wrote {dst}")
+
+
+# 2026-12-04 follow-up 2: GEO-014 surfaced a real 0.04 ft invert drop at
+# EX-I-3 (inbound I-5 dsInv 71.41, outbound usInv 71.3677), below the
+# PGCo G-14/15 + MCDOT §4.2.4(2)(a) 0.1 ft hard minimum. Lower the
+# outbound usInv to 71.30 -> 0.11 ft drop (clears the fail floor without
+# riding the 1e-6 EPS; still a GEO-014 warn < 0.2 ft). Outbound slope
+# over 32.31 ft goes 1.01% -> 0.80%. Patched here so basic stays
+# untouched (WIP_SHA256 pin unchanged). Located by (From, To), not row.
+EX_I3_OUTBOUND = ("EX-I-3", "CULVERT")
+EX_I3_OUTBOUND_US_INV = 71.30
+
+
+def fix_ex_i3_outbound_invert(ws):
+    for r in range(PIPE_DATA_ROW_START, PIPE_DATA_ROW_END + 1):
+        if (ws[f"A{r}"].value, ws[f"B{r}"].value) == EX_I3_OUTBOUND:
+            assert ws["S8"].value == "U/S Invert Elevation", ws["S8"].value
+            ws[f"S{r}"].value = EX_I3_OUTBOUND_US_INV
+            return
+    raise RuntimeError(f"pipe {EX_I3_OUTBOUND} not found on SDC")
 
 
 if __name__ == "__main__":
