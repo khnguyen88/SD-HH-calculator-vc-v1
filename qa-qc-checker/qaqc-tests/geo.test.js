@@ -157,3 +157,51 @@ test("GEO-012 fails on a non-positive drainage area", () => {
   assert.equal(only(m, "GEO-012")[0].severity, "fail");
   assert.equal(only(cleanModel(), "GEO-012")[0].severity, "pass");
 });
+
+test("GEO-013 passes on a clean model", () => {
+  const got = only(cleanModel(), "GEO-013");
+  assert.equal(got.length, 1);
+  assert.equal(got[0].severity, "pass");
+});
+
+test("GEO-013 warns when outbound crown rises above inbound", () => {
+  // Raise MH-1→OUT-1's usInvert so its crown (usInvert + 24/12) exceeds
+  // the inbound dsInvert + 18/12 = 311.90 + 1.50 = 313.40.
+  // Set usInvert = 312.00 → crown = 314.00 → rises 0.60 ft above inbound.
+  const m = withDefect(mm => { mm.pipes[2].usInvert = 312.00; });
+  const got = only(m, "GEO-013").filter(f => f.severity === "warn");
+  // Both I-1→MH-1 and I-2→MH-1 are inbound to MH-1; both warn.
+  assert.equal(got.length, 2, `expected 2 warns, got ${got.length}`);
+  const targets = got.map(f => f.target.id).sort();
+  assert.deepStrictEqual(targets, ["I-1→MH-1", "I-2→MH-1"]);
+});
+
+test("GEO-013 skips outfall pipes (no outbound)", () => {
+  const got = only(cleanModel(), "GEO-013").filter(f => f.severity !== "pass");
+  // MH-1→OUT-1 is an outfall pipe; no finding about it.
+  const outfallTarget = got.find(f => f.target.id === "MH-1→OUT-1");
+  assert.equal(outfallTarget, undefined);
+});
+
+test("GEO-013 uses worst-case (lowest outbound crown) at a branching structure", () => {
+  // Add a second outbound from MH-1 that drops BELOW inbound → worst-case
+  // branch is still good. But the first outbound (existing) rises → one
+  // warn. Confirms the worst-case path picks the branch that DOESN'T rise,
+  // not the rising one, so warns do NOT fire if ANY outbound satisfies.
+  // Scenario: MH-1 has existing outbound (usInvert 311.40, crown 313.40 =
+  // match) plus a synthetic second outbound (usInvert 300.00, crown
+  // 302.00 = very low). Worst-case crown = min(313.40, 302.00) = 302.00
+  // → inbound 313.40 - 302.00 = 11.4 ft drop, NO warn.
+  const m = withDefect(mm => {
+    mm.pipes.push({
+      fromId:"MH-1", toId:"OUT-2", size:24, width:"", shape:"circular",
+      barrelCount:1, length:50, usInvert:300.00, dsInvert:299.00,
+      angle:0, n:0.013, _structureType:"manhole", _rim:316.80,
+      _inflowAngle1:"", _inflowAngle2:"", _capturedQOverride:"",
+    });
+    mm.structures.push({ structureId:"OUT-2", type:"outfall",
+                         rim:"", capturedQOverride:"" });
+  });
+  const got = only(m, "GEO-013").filter(f => f.severity === "warn");
+  assert.equal(got.length, 0, `expected 0 warns (worst-case picks the deep branch), got ${got.length}`);
+});

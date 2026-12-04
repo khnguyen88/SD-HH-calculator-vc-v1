@@ -58,6 +58,38 @@
     return up + d / 12;
   }
 
+  /* Return the array of pipes whose fromId equals structureId (the
+     pipes leaving this structure). Never returns undefined. */
+  function outboundsAt(model, structureId){
+    const out = [];
+    for(const p of model.pipes){
+      if(p.fromId === structureId) out.push(p);
+    }
+    return out;
+  }
+
+  /* Return the minimum U/S crown across the given outbound pipes, or
+     NaN if none have a numeric crown. Worst-case for match-crown. */
+  function minOutboundCrown(outbounds){
+    let m = Infinity;
+    for(const p of outbounds){
+      const c = crownElev(p);
+      if(Number.isFinite(c) && c < m) m = c;
+    }
+    return m === Infinity ? NaN : m;
+  }
+
+  /* Return the minimum U/S invert across the given outbound pipes, or
+     NaN. Worst-case for min-drop. */
+  function minOutboundUsInvert(outbounds){
+    let m = Infinity;
+    for(const p of outbounds){
+      const v = num(p.usInvert);
+      if(Number.isFinite(v) && v < m) m = v;
+    }
+    return m === Infinity ? NaN : m;
+  }
+
   /* Adjacency as from→[pipes], plus the sets needed for topology rules.
      A pipe with a blank toId is an outfall-terminating pipe — its From is
      still a real network node (not a dead-end leaf), and the pipe itself
@@ -149,6 +181,9 @@
     rcpTcFailMin:  1.0,   // min, absolute
     rcpHglWarnFt:  0.01,  // ft — elevations are reported to 0.01
     rcpHglFailFt:  0.10,  // ft
+    invertDropMinWarnFt: 0.2,   // ft — MDSHA §5.2.5 D p 5-6 (standard design drop for equal-sized pipes)
+    invertDropMinFailFt: 0.1,   // ft — MCDOT §4.2.4(2)(a) p 40; PGCo G-14/15 p 8
+    crownRiseWarnFt:     0,     // ft — any crown rise warns (PGCo G-15/16 p 8 universal rule)
   };
 
   /* ---- Config enums, mirroring the calculator's own state --------------
@@ -494,6 +529,38 @@
             out.push(finding(this, "fail", structTarget(d),
               "Area is " + a.toFixed(3) + " ac.", "area > 0",
               a.toFixed(3) + " ac"));
+          }
+        }
+        return out;
+      } },
+
+    { id: "GEO-013", category: "geometry",
+      title: "Outbound pipe crown rises above inbound (match-crown violation)",
+      citation: { source: "PGCo DPIE Storm Drain Checklist G-15/16",
+                  section: "p 8",
+                  note: "Design preference: outgoing pipe crown at or below "
+                      + "inbound crown at a shared structure. MDSHA §5.2.5 D "
+                      + "(p 5-6) corroborates for the size-increase case. "
+                      + "Warn-only across the board." },
+      requires: ["pipes", "invUp", "invDn", "size"],
+      eval(m){
+        const out = [];
+        for(const p of m.pipes){
+          if(!p.toId) continue;
+          const outbounds = outboundsAt(m, p.toId);
+          if(outbounds.length === 0) continue;
+          const dsCrown = num(p.dsInvert) + num(p.size) / 12;
+          const minOut = minOutboundCrown(outbounds);
+          if(!Number.isFinite(dsCrown) || !Number.isFinite(minOut)) continue;
+          const drop = dsCrown - minOut;
+          if(drop < -T.crownRiseWarnFt){
+            out.push(finding(this, "warn", pipeTarget(p),
+              "At " + p.toId + ", outbound U/S crown "
+                + f2(minOut) + " rises " + f2(-drop)
+                + " ft above inbound D/S crown " + f2(dsCrown)
+                + ". Match-crown preferred.",
+              "outbound crown ≤ inbound crown",
+              "rises " + f2(-drop) + " ft"));
           }
         }
         return out;
