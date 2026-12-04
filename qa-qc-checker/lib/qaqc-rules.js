@@ -68,26 +68,29 @@
     return out;
   }
 
-  /* Return the minimum U/S crown across the given outbound pipes, or
-     NaN if none have a numeric crown. Worst-case for match-crown. */
-  function minOutboundCrown(outbounds){
-    let m = Infinity;
+  /* Return the maximum U/S crown across the given outbound pipes, or
+     NaN if none have a numeric crown. Worst case for match-crown — the
+     HIGHEST outbound value is most likely to violate (most likely to
+     rise above inbound crown). */
+  function maxOutboundCrown(outbounds){
+    let m = -Infinity;
     for(const p of outbounds){
       const c = crownElev(p);
-      if(Number.isFinite(c) && c < m) m = c;
+      if(Number.isFinite(c) && c > m) m = c;
     }
-    return m === Infinity ? NaN : m;
+    return m === -Infinity ? NaN : m;
   }
 
-  /* Return the minimum U/S invert across the given outbound pipes, or
-     NaN. Worst-case for min-drop. */
-  function minOutboundUsInvert(outbounds){
-    let m = Infinity;
+  /* Return the maximum U/S invert across the given outbound pipes, or
+     NaN. Worst case for min-drop — the HIGHEST outbound value is most
+     likely to violate (highest invert = smallest drop from inbound). */
+  function maxOutboundUsInvert(outbounds){
+    let m = -Infinity;
     for(const p of outbounds){
       const v = num(p.usInvert);
-      if(Number.isFinite(v) && v < m) m = v;
+      if(Number.isFinite(v) && v > m) m = v;
     }
-    return m === Infinity ? NaN : m;
+    return m === -Infinity ? NaN : m;
   }
 
   /* Adjacency as from→[pipes], plus the sets needed for topology rules.
@@ -550,13 +553,13 @@
           const outbounds = outboundsAt(m, p.toId);
           if(outbounds.length === 0) continue;
           const dsCrown = num(p.dsInvert) + num(p.size) / 12;
-          const minOut = minOutboundCrown(outbounds);
-          if(!Number.isFinite(dsCrown) || !Number.isFinite(minOut)) continue;
-          const drop = dsCrown - minOut;
+          const aggOut = maxOutboundCrown(outbounds);
+          if(!Number.isFinite(dsCrown) || !Number.isFinite(aggOut)) continue;
+          const drop = dsCrown - aggOut;
           if(drop < -T.crownRiseWarnFt){
             out.push(finding(this, "warn", pipeTarget(p),
               "At " + p.toId + ", outbound U/S crown "
-                + f2(minOut) + " rises " + f2(-drop)
+                + f2(aggOut) + " rises " + f2(-drop)
                 + " ft above inbound D/S crown " + f2(dsCrown)
                 + ". Match-crown preferred.",
               "outbound crown ≤ inbound crown",

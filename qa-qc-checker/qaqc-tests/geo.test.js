@@ -183,19 +183,19 @@ test("GEO-013 skips outfall pipes (no outbound)", () => {
   assert.equal(outfallTarget, undefined);
 });
 
-test("GEO-013 uses worst-case (lowest outbound crown) at a branching structure", () => {
-  // Add a second outbound from MH-1 that drops BELOW inbound → worst-case
-  // branch is still good. But the first outbound (existing) rises → one
-  // warn. Confirms the worst-case path picks the branch that DOESN'T rise,
-  // not the rising one, so warns do NOT fire if ANY outbound satisfies.
-  // Scenario: MH-1 has existing outbound (usInvert 311.40, crown 313.40 =
-  // match) plus a synthetic second outbound (usInvert 300.00, crown
-  // 302.00 = very low). Worst-case crown = min(313.40, 302.00) = 302.00
-  // → inbound 313.40 - 302.00 = 11.4 ft drop, NO warn.
+test("GEO-013 picks the worst-case (highest) outbound crown at a branching structure", () => {
+  // Scenario: inbound dsCrown = 313.40 (matches clean model MH-1 inbound).
+  // Keep the existing outbound MH-1→OUT-1 AS-IS (crown 313.40, match).
+  // Add a second outbound MH-1→OUT-2 with a RISING crown (e.g.,
+  // usInvert 312.50, crown = 312.50 + 24/12 = 314.50 — rises 1.10 ft
+  // above inbound). Worst-case = max = 314.50 → warn on both inbounds.
+  //
+  // This proves the strict/max semantic: even when one outbound is
+  // perfectly fine, a single violating branch triggers the warn.
   const m = withDefect(mm => {
     mm.pipes.push({
       fromId:"MH-1", toId:"OUT-2", size:24, width:"", shape:"circular",
-      barrelCount:1, length:50, usInvert:300.00, dsInvert:299.00,
+      barrelCount:1, length:50, usInvert:312.50, dsInvert:311.50,
       angle:0, n:0.013, _structureType:"manhole", _rim:316.80,
       _inflowAngle1:"", _inflowAngle2:"", _capturedQOverride:"",
     });
@@ -203,5 +203,11 @@ test("GEO-013 uses worst-case (lowest outbound crown) at a branching structure",
                          rim:"", capturedQOverride:"" });
   });
   const got = only(m, "GEO-013").filter(f => f.severity === "warn");
-  assert.equal(got.length, 0, `expected 0 warns (worst-case picks the deep branch), got ${got.length}`);
+  assert.equal(got.length, 2, `expected 2 warns (one per inbound to MH-1), got ${got.length}`);
+  // Confirm the aggregated-crown value (314.50) is reported in the detail
+  // string, proving the max semantic rather than min (which would report 313.40).
+  for(const f of got){
+    assert.ok(f.detail.includes("314.50"),
+      `detail must reference the max-outbound crown 314.50, got: ${f.detail}`);
+  }
 });
