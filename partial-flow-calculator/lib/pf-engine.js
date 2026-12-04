@@ -199,19 +199,19 @@
     const pkLabel = sec.shape === "rectangular" ? "just below the top slab" : "golden-section search on Q(y)";
     steps.push({ title: "4. Maximum open-channel capacity", lines: [
       line(`Q_peak = max Q(y)  (${pkLabel})`, `y_peak = ${fx(nd.peak.y, 4)} ft  (y/D = ${fx(nd.peak.y / sec.rise, 4)})`,
-        `Q_peak = ${fx(nd.peak.Q, 3)} cfs = ${fx(nd.peak.Q / full.Q, 4)}·Q_f`)] });
+        `${fx(nd.peak.Q, 3)} cfs (${fx(nd.peak.Q / full.Q, 4)}·Q_f)`)] });
 
     if (nd.status === "surcharged") {
       steps.push({ title: "5. Normal depth — SURCHARGED", lines: [line("Q_b > Q_peak",
-        `${fx(Qb, 3)} > ${fx(nd.peak.Q, 3)}`, "No open-channel normal depth: the pipe flows full under pressure. Use full-flow values and check the HGL.")] });
+        `${fx(Qb, 3)} > ${fx(nd.peak.Q, 3)} cfs: no open-channel normal depth; the pipe flows full under pressure (use full-flow values, check the HGL)`, "SURCHARGED")] });
       return { errors, S, Qb, sec, full, nd, partial, ratios, steps };
     }
 
     const last = nd.iterations[nd.iterations.length - 1];
     steps.push({ title: "5. Normal depth (trial iteration)", lines: [
-      line("Find y such that Q(y) = (1.486/n)·A(y)·R(y)^(2/3)·S^(1/2) = Q_b",
+      line("y_n: find y such that Q(y) = (1.486/n)·A(y)·R(y)^(2/3)·S^(1/2) = Q_b",
         `false position on [0, ${fx(nd.peak.y, 4)}] ft, ${nd.iterations.length} trials (see table)`,
-        `y_n = ${fx(nd.y, 4)} ft,  residual ${fx(last.dQ, 6)} cfs`)] });
+        `${fx(nd.y, 4)} ft  (ΔQ ${last.dQ.toExponential(1)} cfs)`)] });
 
     const p = partial, Pl = [], g = p.g, y = nd.y;
     if (sec.shape === "circular") {
