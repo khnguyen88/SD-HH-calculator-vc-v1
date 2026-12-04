@@ -44,8 +44,16 @@ const ids = (run, s) =>
    multi-outfall warns rather than fails), the golden template produces zero
    fails. A new fail entry here means a real template defect, a new rule
    that misfires, or a threshold that is too strict — investigate before
-   adding to this list. */
-const GOLDEN_BASELINE_FAILS = [];
+   adding to this list.
+
+   GEO-014 (added 2026-12-03): the I-5→EX-I-3 pipe has an invert drop of
+   only 0.04 ft at EX-I-3 (71.41 - 71.3677), below the 0.1 ft PGCo G-14/15
+   / MCDOT §4.2.4(2)(a) hard minimum. This is a real template defect in
+   template_advanced.xlsx (inherited from template_basic.xlsx). Surfaced
+   by the new GEO-014 rule, not caused by it. Documented as a baseline
+   fail here with a follow-up task to adjust the invert in a subsequent
+   spec; the Checker correctly flags it. */
+const GOLDEN_BASELINE_FAILS = ["GEO-014"];
 
 test("the golden template produces no fails", async () => {
   const { run } = await checkFile(
