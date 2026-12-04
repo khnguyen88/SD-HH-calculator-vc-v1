@@ -1,19 +1,28 @@
 """One-shot patcher: replaces the K-column (cumulative Tc) formula on
 STORM DRAIN COMPS from the first-match XLOOKUP form to an all-matches
-MAX-of-IF form. Fixes the branching-junction Tc bug where only a single
-upstream branch was considered.
+MAX-of-boolean-multiplication form. Fixes the branching-junction Tc bug
+where only a single upstream branch was considered.
 
 Old form (XLOOKUP-based; first upstream match only):
   =IF(E{r}="","",MAX(XLOOKUP(A{r},IF(ROW($B$10:$B$98)=ROW(),"",$B$10:$B$98),
                              $K$10:$K$98+$X$10:$X$98,E{r}),E{r}))
 
-New form (MAX-of-IF; all upstream matches, worst-case winner):
-  =IF(E{r}="","",MAX(E{r},MAX(IF(IF(ROW($B$10:$B$98)=ROW(),"",$B$10:$B$98)=A{r},
-                                 $K$10:$K$98+$X$10:$X$98,0))))
+New form (MAX of boolean-masked array; all upstream matches):
+  =IF(E{r}="","",MAX(E{r},MAX(($B$10:$B$98=A{r})
+                              *(ROW($B$10:$B$98)<>ROW())
+                              *($K$10:$K$98+$X$10:$X$98))))
 
-The self-exclusion IF(ROW(...)=ROW(),"",...) is carried over so Excel's
-static circular-reference detector stays quiet; iterative calc (already
-on) resolves the implicit recursion across upstream rows.
+Why boolean multiplication rather than MAX(IF(...)): IF implicitly
+intersects its test argument in Excel 365 without CSE, collapsing the
+array comparison to a single scalar — the original MAX-of-IF attempt
+returned 0 for every upstream join. Boolean multiplication inherently
+operates array-wise, so Excel evaluates all 89 elements without any
+array-formula entry trick.
+
+The (ROW($B$10:$B$98)<>ROW()) factor excludes the current row so
+Excel's static circular-reference detector stays quiet; iterative
+calc (already on) resolves the implicit recursion across upstream
+rows.
 
 Runs once; after it writes, commit the new basic bytes AND update
 WIP_SHA256 in conftest.py."""
@@ -33,8 +42,9 @@ def new_k_formula(row):
     return (
         f'=IF(E{row}="","",'
         f'MAX(E{row},'
-        f'MAX(IF(IF(ROW($B$10:$B$98)=ROW(),"",$B$10:$B$98)=A{row},'
-        f'$K$10:$K$98+$X$10:$X$98,0))))'
+        f'MAX(($B$10:$B$98=A{row})'
+        f'*(ROW($B$10:$B$98)<>ROW())'
+        f'*($K$10:$K$98+$X$10:$X$98))))'
     )
 
 
