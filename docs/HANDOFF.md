@@ -2,6 +2,21 @@
 
 Last updated: 2026-12-04.
 
+2026-12-04 (later): closed both pending follow-ups
+(`docs/superpowers/specs/2026-12-04-pending-followups.md`).
+(1) Basic now carries Crown Drop / Invert Drop / Transition Status at
+**BL-BN** (gap BE-BK is intentional): the Path A +3 shift lands them on
+BO-BQ in advanced, where the build_golden hook writes them; advanced
+rebuilds cell-identical, 2 CF rules on BQ. `WIP_SHA256` bumped.
+(2) `build_golden.py::fix_ex_i3_outbound_invert` lowers the
+EX-I-3->CULVERT usInv 71.3677 -> 71.30 on advanced only (0.11 ft drop,
+GEO-014 warn); `GOLDEN_BASELINE_FAILS` is `[]` again. Basic still shows
+the 0.04 ft FAIL by design. Bug found in scope and fixed separately:
+`_shift_sdc_sheet_metadata` shifted CF/DV sqrefs but not their formulas,
+so advanced's Friction Slope highlight read Flow Velocity (`$Z10`, now
+`$AC10`) and the H3 storm-frequency list keyed on blank T3 (now W3).
+Excel-verified: both templates open clean, no error cells.
+
 2026-12-04: landed Tc-accumulation fix for the K column (cumulative
 "Time to Inlet" on STORM DRAIN COMPS). The old XLOOKUP form on basic
 and INDEX/MATCH form on advanced both returned only the FIRST
