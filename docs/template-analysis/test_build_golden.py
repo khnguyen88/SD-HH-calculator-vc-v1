@@ -975,23 +975,36 @@ def test_outer_guard_is_and_not_or(golden_built):
             )
 
 
-def test_k_column_is_non_array_add_pattern(golden_built):
-    """K must not use the XLOOKUP-with-IF-mask-and-array-add pattern that
-    returns #NAME? in Excel 365. See docs/superpowers/plans/
-    2026-11-30-k10-xlookup-fix.md for the diagnostic.
-    """
+def test_k_column_is_cse_max_of_if_pattern(golden_built):
+    """K must use the CSE MAX-of-IF form that honours ALL upstream pipes
+    at a branching junction (not just the first match). The prior
+    INDEX/MATCH + first-match pattern silently ignored branches; the
+    XLOOKUP form before that returned #NAME? in Excel 365. CSE forces
+    array-context so Excel 365's implicit intersection doesn't collapse
+    the IF comparison to a scalar. See
+    docs/superpowers/plans/2026-11-30-k10-xlookup-fix.md and the
+    2026-12-03 Tc accumulation follow-up for the diagnostics."""
+    from openpyxl.worksheet.formula import ArrayFormula
     sdc = golden_built["STORM DRAIN COMPS"]
     for r in range(10, 99):
-        f = sdc.cell(row=r, column=11).value
-        assert f is not None, f"K{r} empty"
+        v = sdc.cell(row=r, column=11).value
+        assert v is not None, f"K{r} empty"
+        assert isinstance(v, ArrayFormula), (
+            f"K{r} must be a CSE ArrayFormula, got {type(v).__name__}"
+        )
+        f = v.text
         assert "XLOOKUP" not in f, (
-            f"K{r} still uses XLOOKUP ({f!r}); expected INDEX/MATCH"
+            f"K{r} still uses XLOOKUP ({f!r}); expected MAX-of-IF"
         )
-        assert "INDEX($K$10:$K$98+$AA$10:$AA$98" in f, (
-            f"K{r} is not the expected INDEX/MATCH pattern ({f!r})"
+        assert "INDEX(" not in f, (
+            f"K{r} still uses INDEX/MATCH first-match ({f!r}); "
+            f"expected MAX-of-IF all-matches"
         )
-        assert f"MATCH(A{r},$B$10:$B$98,0)" in f, (
-            f"K{r} MATCH clause malformed ({f!r})"
+        assert "$K$10:$K$98+$AA$10:$AA$98" in f, (
+            f"K{r} array-add of K+AA (time in pipe) missing ({f!r})"
+        )
+        assert f"IF(ROW($B$10:$B$98)=ROW(),\"\",$B$10:$B$98)=A{r}" in f, (
+            f"K{r} self-exclusion+match clause malformed ({f!r})"
         )
 
 

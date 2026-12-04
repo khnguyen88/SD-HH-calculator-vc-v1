@@ -1216,19 +1216,26 @@ def add_pipe_shape_columns(wb):
         )
 
         # K: "governing Time to Inlet" — max of this pipe's E
-        # (own inlet time) or any upstream (K + Time-in-Pipe at AA)
-        # that drains into this pipe's "From" structure. Previous
-        # XLOOKUP + IF-mask + array-add return returned #NAME? in
-        # Excel 365 even with iterative calc enabled. Replaced with
-        # a non-array-add INDEX/MATCH pattern. The IF-mask that
-        # excluded the current row is dropped; A=B (pipe drains into
-        # itself) is a user data error better flagged by a GEO-*
-        # rule than wrapped into every K cell.
-        ws[f"K{r}"] = (
+        # (own inlet time) or the longest upstream travel time
+        # (K + Time-in-Pipe at AA) across ALL pipes draining into
+        # this pipe's "From" structure. Spec 2026-12-03 follow-up:
+        # the prior INDEX/MATCH form returned only the FIRST upstream
+        # match, which at branching junctions (2+ inflow pipes to the
+        # same From) silently ignored every branch after the first.
+        # Rewrite to a MAX-of-IF form written as a single-cell CSE
+        # ArrayFormula: CSE forces array-context so the IF comparison
+        # propagates array-wise instead of collapsing to a scalar via
+        # Excel 365's implicit intersection. The IF-mask excluding
+        # the current row keeps Excel's static circular-reference
+        # detector quiet; iterative calc (on) resolves the implicit
+        # recursion. Verified against the user's LAMBDA-recursion
+        # formula on template_basic row-by-row.
+        ws[f"K{r}"] = ArrayFormula(
+            f"K{r}",
             f'=IF(E{r}="","",'
             f'MAX(E{r},'
-            f'IFERROR(INDEX($K$10:$K$98+$AA$10:$AA$98,'
-            f'MATCH(A{r},$B$10:$B$98,0)),E{r})))'
+            f'MAX(IF(IF(ROW($B$10:$B$98)=ROW(),"",$B$10:$B$98)=A{r},'
+            f'$K$10:$K$98+$AA$10:$AA$98,0))))',
         )
 
         # ----- Spec 7b Slice B Task 4: partial-flow branch -----
