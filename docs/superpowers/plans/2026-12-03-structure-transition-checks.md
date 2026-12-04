@@ -1,5 +1,30 @@
 # Structure Transition Checks Implementation Plan
 
+> **Post-execution corrections (2026-12-03):** this plan was executed with
+> three corrections uncovered during review. If you are re-executing the
+> plan verbatim (e.g., porting to another repo), apply these:
+>
+> 1. **Task 6 CF idempotency** (commit `b9b3e59`) — `_add_status_conditional_formatting`
+>    must skip rules whose formula text already exists on the status range,
+>    or repeated `build_golden.py` runs accumulate duplicate CF rules.
+> 2. **Task 10 min → max direction** (commit `b1e8bf6`) — the helpers in
+>    this plan called `minOutboundCrown` / `minOutboundUsInvert` with
+>    `Infinity` sentinels and `<` comparisons. SHIPPED code uses `max*`
+>    with `-Infinity` and `>`, so a single violating branch at a junction
+>    still trips the warn/fail (strict worst-case). Rename and flip the
+>    comparison direction in GEO-013 / GEO-014 eval bodies accordingly.
+> 3. **Task 11 float boundary** (commit `b8da9ba`) — nominal-0.10 ft drops
+>    are read back as `0.09999999999999432` due to IEEE-754 subtraction.
+>    Both rules need a `const EPS = 1e-6` inside eval and compare as
+>    `drop < T.invertDrop… - EPS` / `drop < -T.crownRiseWarnFt - EPS`.
+>    1e-6 is 7 orders of magnitude above the observed float error and
+>    5 below the 0.1 ft threshold precision, so real sub-0.099 ft
+>    defects still fail correctly.
+>
+> The design spec at `docs/superpowers/specs/2026-12-03-structure-transition-checks-design.md`
+> was updated for #2 during execution; this plan was left as-is except for
+> this banner. HEAD at implementation complete: `dad23f5`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add Crown-Drop / Invert-Drop / Transition-Status columns to `STORM DRAIN COMPS` on both templates, plus matching Checker rules `GEO-013` (universal match-crown warn) and `GEO-014` (min invert drop warn/fail), citing MDSHA §5.2.5 D, MCDOT §4.2.4(2)(a), and PGCo DPIE G-14/15/16.

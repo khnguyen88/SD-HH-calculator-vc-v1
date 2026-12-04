@@ -44,8 +44,16 @@ const ids = (run, s) =>
    multi-outfall warns rather than fails), the golden template produces zero
    fails. A new fail entry here means a real template defect, a new rule
    that misfires, or a threshold that is too strict — investigate before
-   adding to this list. */
-const GOLDEN_BASELINE_FAILS = [];
+   adding to this list.
+
+   GEO-014 (added 2026-12-03): the I-5→EX-I-3 pipe has an invert drop of
+   only 0.04 ft at EX-I-3 (71.41 - 71.3677), below the 0.1 ft PGCo G-14/15
+   / MCDOT §4.2.4(2)(a) hard minimum. This is a real template defect in
+   template_advanced.xlsx (inherited from template_basic.xlsx). Surfaced
+   by the new GEO-014 rule, not caused by it. Documented as a baseline
+   fail here with a follow-up task to adjust the invert in a subsequent
+   spec; the Checker correctly flags it. */
+const GOLDEN_BASELINE_FAILS = ["GEO-014"];
 
 test("the golden template produces no fails", async () => {
   const { run } = await checkFile(
@@ -84,7 +92,10 @@ test("the planted-defect fixture trips every planted rule, by severity", async (
   const fixture = path.join(__dirname, "fixtures", "qaqc-fixture-broken.xlsx");
   const { run } = await checkFile(fixture);
   // Severity for each planted rule, verified against qaqc-rules.js:
-  const WARN_RULES = new Set(["HYD-007"]);
+  // GEO-013 is warn-only; GEO-014 can be warn OR fail — the T14 defect
+  // (invert drop of -0.01 ft) is below the 0.1 ft fail threshold, so it
+  // lands as a fail and stays out of this set.
+  const WARN_RULES = new Set(["HYD-007", "GEO-013"]);
   const seenFail = new Set(ids(run, "fail"));
   const seenWarn = new Set(ids(run, "warn"));
   const missing = [];
@@ -114,6 +125,7 @@ test("the planted-defect fixture adds new fails on top of the golden baseline", 
   for(const [, , expectedIds] of DEFECTS){
     for(const rid of expectedIds){
       if(rid === "HYD-007") continue;  // warn, not fail
+      if(rid === "GEO-013") continue;  // warn, not fail
       assert.ok(got.has(rid),
         "planted rule " + rid + " did not fire — the fixture is lying "
         + "about what it tests.");

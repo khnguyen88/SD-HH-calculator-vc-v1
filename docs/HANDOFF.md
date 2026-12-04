@@ -1,6 +1,30 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-12-03. Both calc templates were moved out of `docs/` into
+Last updated: 2026-12-03.
+
+2026-12-03 (this session): landed structure-transition-checks spec on
+branch `feature/structure-transition-checks`. Three new SDC columns on
+the advanced template (Crown Drop / Invert Drop / Transition Status at
+BO/BP/BQ) plus two new Checker rules (GEO-013 universal match-crown
+warn, GEO-014 min invert drop warn < 0.2 ft / fail < 0.1 ft). Shared
+Python helper `docs/template-analysis/transition_checks.py` +
+`build_golden.py` second-pass hook. Citations verified via pdftotext
+against MDSHA §5.2.5 D, MCDOT §4.2.4(2)(a), and PGCo DPIE G-14/15/16;
+see `docs/template-analysis/qaqc-rule-citations.md`. Two follow-ups
+queued: (a) the basic template is **not** patched —
+`apply_transition_checks_to_basic.py` landed as a tool but running it
+today collides with Spec 7 Path A helpers after
+`_shift_sdc_sheet_metadata` moves cols to BH-BJ; (b) GEO-014 surfaced
+one real template defect at I-5→EX-I-3 (0.04 ft drop, below the PGCo
+0.1 ft minimum) — now pinned in `GOLDEN_BASELINE_FAILS` inside
+`qa-qc-checker/qaqc-tests/integration.test.js` with a Notes comment;
+the follow-up will fix the template invert, not the rule. Spec:
+`docs/superpowers/specs/2026-12-03-structure-transition-checks-design.md`.
+Plan:
+`docs/superpowers/plans/2026-12-03-structure-transition-checks.md`.
+Head commit: `7153fef`.
+
+2026-12-03 (earlier): Both calc templates were moved out of `docs/` into
 `docs/calc-templates/` this session (one-commit sweep of all code, test, and
 prose references). New authoritative paths: `docs/calc-templates/template_advanced.xlsx`
 (advanced / golden; build_golden.py output) and `docs/calc-templates/template_basic.xlsx`
@@ -142,12 +166,16 @@ All 38 rules + 3 PGC overlay rules present. Verified:
 emits `38 [['geometry',12],['hydraulic',11],['recompute',6],['checklist',6],['integrity',3]]`.
 Overlay rules are additive (`OVERLAYS.pgco`), separate from the 38.
 
-Test state — all four suites green on `feature/spec7b-per-shape-partial-flow`:
-- `cd tests && npm test` → **120 pass / 0 fail** (111 pre-7b + 9 new `engine-rect-geometry.test.mjs` for Tasks 6-7).
-- `cd visualizer/visualizer-tests && npm test` → **133 pass / 0 fail** (unchanged).
-- `cd qa-qc-checker/qaqc-tests && npm test` → **104 pass / 0 fail** (unchanged).
-- `cd docs/template-analysis && python -m pytest` → **126 passed / 5 skipped**
-  (88 pre-session baseline + 6 Task 1 + 6 Task 8 + 9 Task 2 + 5 Task 3 + 7 Task 4 + 5 Task 5 new).
+Test state — all four suites green on `feature/structure-transition-checks`
+(HEAD `7153fef`):
+- `cd tests && npm test` → **151 pass / 0 fail**.
+- `cd visualizer/visualizer-tests && npm test` → **168 pass / 0 fail**.
+- `cd qa-qc-checker/qaqc-tests && npm test` → **116 pass / 0 fail** (107
+  pre-structure-transition-checks + 9 new rows for GEO-013/GEO-014 unit
+  cases, integration-baseline update, and crown/drop boundary tests).
+- `cd docs/template-analysis && python -m pytest` → **166 passed / 5 skipped**
+  (153 pre-structure-transition-checks + 13 new across
+  `test_transition_checks.py` and the `build_golden.py` integration cases).
 
 Grand total new tests this Spec 7b arc: **48 new assertions pinning the
 per-shape partial-flow design**. Characterization baseline at `68fc63b`,
@@ -485,10 +513,10 @@ intend them to, you broke something.**
 
 ```bash
 # Each line from the repo root; each suite must be run from its own directory.
-cd tests && npm test                          # => 120 pass / 0 fail
-cd visualizer/visualizer-tests && npm test    # => 133 pass / 0 fail
-cd qa-qc-checker/qaqc-tests && npm test       # => 104 pass / 0 fail
-cd docs/template-analysis && python -m pytest  # => 128 passed / 5 skipped
+cd tests && npm test                          # => 151 pass / 0 fail
+cd visualizer/visualizer-tests && npm test    # => 168 pass / 0 fail
+cd qa-qc-checker/qaqc-tests && npm test       # => 116 pass / 0 fail
+cd docs/template-analysis && python -m pytest  # => 166 passed / 5 skipped
 
 # After running the Python + Node suites, the working tree stays clean:
 git status --porcelain docs/template-analysis/pass_a.json docs/calc-templates/template_basic.xlsx
@@ -504,13 +532,18 @@ session-teardown restore added 2026-11-30 brings WIP back to its
 on-disk-pre-session bytes, so `git status --porcelain` for WIP is empty
 after `pytest` exits.
 
-Breakdown of the 107:
+Breakdown of the 151 (the three original scripts below plus four later
+test files; see `tests/package.json` for the authoritative list):
 
-| Suite | Count | Script | Guards |
-|---|---|---|---|
-| `run-tests.mjs` | 98 | `npm run test:unit` | engine math, xlsx round-trip |
-| `engine-characterization.mjs` | 4 | `npm run test:characterize` | every computed field of every seed row |
-| `ui-smoke.mjs` | 5 | `npm run test:ui` | all 14 tabs + every Detail button render |
+| Suite | Script | Guards |
+|---|---|---|
+| `run-tests.mjs` | `npm run test:unit` | engine math, xlsx round-trip |
+| `engine-characterization.mjs` | `npm run test:characterize` | every computed field of every seed row |
+| `ui-smoke.mjs` | `npm run test:ui` | all 14 tabs + every Detail button render |
+| `engine-node-require.test.mjs` | — | Node-side `require()` boundary for the extracted engine (Spec 8a) |
+| `engine-rect-geometry.test.mjs` | `npm run test:rect-geometry` | rectangular pipe geometry + per-barrel scaling (Spec 7b Tasks 6-7) |
+| `engine-dim-defaulting.test.mjs` | — | dimension defaulting for unspecified shapes |
+| `xlsx-roundtrip.test.mjs` | — | xlsx export round-trip integrity |
 
 ### The characterization baseline is the load-bearing artifact
 

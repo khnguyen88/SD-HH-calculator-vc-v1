@@ -95,9 +95,11 @@ elsewhere.
 - **Junction with multiple outbounds** (rare — gravity drains are trees):
   - **Template-side:** first-found outbound (what `MATCH` returns naturally).
     Simple Excel formula; silent narrow coverage on branches.
-  - **Checker-side:** worst-case iteration — `min(outbound U/S invert)` and
-    `min(outbound U/S crown)` across all outbounds at the shared structure.
-    No extra cost in JS; catches the violating branch.
+  - **Checker-side:** worst-case iteration — `max(outbound U/S invert)` and
+    `max(outbound U/S crown)` across all outbounds at the shared structure.
+    The HIGHEST outbound value is the one most likely to violate (highest
+    crown = most likely to rise above inbound; highest invert = smallest
+    drop from inbound). No extra cost in JS; catches the violating branch.
 
 ---
 
@@ -254,7 +256,7 @@ BQ{r}  Transition Status (pseudocode — plan pins exact IF nesting):
   requires: ["pipes", "invUp", "invDn"],
   eval(m) {
     // For each inbound pipe, compute drop = inbound.dsInvert
-    // - min(outbound.usInvert). Fail if drop < 0.1; warn if drop < 0.2;
+    // - max(outbound.usInvert). Fail if drop < 0.1; warn if drop < 0.2;
     // skip on outfall. Finding targets the inbound pipe.
   }
 }

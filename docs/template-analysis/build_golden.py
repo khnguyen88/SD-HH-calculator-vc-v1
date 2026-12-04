@@ -1841,6 +1841,22 @@ def main(src, dst):
     if sdc_needs_shift:
         _shift_sdc_sheet_metadata(dst, insert_at=PATH_A_INSERT_AT,
                                   shift_by=PATH_A_SHIFT_BY)
+    # Transition checks (spec 2026-12-03): three SDC columns at BO/BP/BQ
+    # for match-crown + min-invert-drop warnings. Helper is shared with
+    # the one-shot basic-template patcher. Must run AFTER
+    # _shift_sdc_sheet_metadata so our new BQ conditional-formatting range
+    # isn't itself shifted to BT by the sheet3 metadata rewriter.
+    from transition_checks import insert_transition_check_columns
+    wb2 = openpyxl.load_workbook(dst, data_only=False)
+    insert_transition_check_columns(
+        wb2["STORM DRAIN COMPS"],
+        {
+            "fromId": "A", "toId": "B", "height": "O",
+            "usInvert": "S", "dsInvert": "T",
+            "newStartCol": "BO",
+        },
+    )
+    wb2.save(dst)
     print(f"wrote {dst}")
 
 

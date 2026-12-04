@@ -206,3 +206,21 @@ def test_workbook_has_no_external_links(repaired_wb):
                 if isinstance(text, str) and ext_pat.search(text):
                     hits.append(f"{ws.title}!{cell.coordinate}")
     assert not hits, f"external workbook links remain: {hits[:10]}..."
+
+
+def test_repair_does_not_add_transition_check_columns(repaired_wb):
+    """repair.py applies R1-R5 only. Transition checks are a Spec
+    2026-12-03 feature that belongs in a one-shot migration or
+    build_golden.py — NOT in the Spec-1 repair contract.
+
+    Pins the boundary: a repaired WIP must not already carry the
+    transition headers."""
+    sdc = repaired_wb["STORM DRAIN COMPS"]
+    headers_row_8 = [sdc.cell(row=8, column=c).value for c in range(1, 80)]
+    forbidden = {"Crown Drop (ft)", "Invert Drop (ft)", "Transition Status"}
+    found = set(headers_row_8) & forbidden
+    assert not found, (
+        f"repair.py emitted transition-check headers {found} — those "
+        f"columns must come from apply_transition_checks_to_basic.py "
+        f"or build_golden.py, not from repair.py's R1-R5 contract."
+    )

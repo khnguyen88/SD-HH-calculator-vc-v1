@@ -1187,3 +1187,53 @@ def test_golden_contains_no_let(golden_built):
         f"{len(problems)} formulas use LET, which breaks the workbook on "
         f"Excel builds without LET (first 5): " + "; ".join(problems[:5])
     )
+
+
+# ---------------------------------------------------------------------------
+# Transition checks: three SDC columns at BO/BP/BQ (spec 2026-12-03)
+# ---------------------------------------------------------------------------
+
+def test_golden_has_transition_check_columns(golden_built):
+    """build_golden.py must add the three transition-check columns at
+    BO/BP/BQ after its existing enrichment edits."""
+    sdc = golden_built["STORM DRAIN COMPS"]
+    assert sdc["BO8"].value == "Crown Drop (ft)"
+    assert sdc["BP8"].value == "Invert Drop (ft)"
+    assert sdc["BQ8"].value == "Transition Status"
+    bo10 = sdc["BO10"].value
+    assert isinstance(bo10, str) and bo10.startswith("=")
+    assert "T10" in bo10 and "MATCH(B10" in bo10
+
+
+def test_golden_transition_cf_rules_present(golden_built):
+    """BQ must carry exactly two CF rules: one warn (amber) and one FAIL
+    (red). An accumulation past 2 would indicate a non-idempotent CF
+    insertion in _add_status_conditional_formatting."""
+    sdc = golden_built["STORM DRAIN COMPS"]
+    cf = sdc.conditional_formatting
+    bq_count = sum(
+        len(rules) for key, rules in cf._cf_rules.items()
+        if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
+    )
+    assert bq_count == 2, (
+        f"golden has {bq_count} CF rules on BQ (expected 2 — one warn, one FAIL)"
+    )
+
+
+def test_golden_cf_rules_idempotent(golden_built_twice):
+    """Re-running build_golden.py on its own output must not duplicate
+    CF rules. openpyxl's ConditionalFormatting.add() appends without
+    dedup; without the idempotency guard in
+    _add_status_conditional_formatting, repeated builds would silently
+    accumulate rules on BQ."""
+    _first, second = golden_built_twice
+    sdc = second["STORM DRAIN COMPS"]
+    cf = sdc.conditional_formatting
+    bq_rule_count = sum(
+        len(rules) for key, rules in cf._cf_rules.items()
+        if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
+    )
+    assert bq_rule_count == 2, (
+        f"re-built golden has {bq_rule_count} CF rules on BQ "
+        f"(expected 2 — one warn, one FAIL)"
+    )
