@@ -569,6 +569,37 @@
         return out;
       } },
 
+    { id: "GEO-014", category: "geometry",
+      title: "Invert drop at structure below minimum",
+      citation: { source: "MDSHA §5.2.5 D; MCDOT §4.2.4(2)(a); PGCo DPIE G-14/15",
+                  section: "MDSHA p 5-6; MCDOT p 40; PGCo p 8",
+                  note: "Warn < 0.2 ft (MDSHA preferred standard); fail "
+                      + "< 0.1 ft (MCDOT + PGCo hard minimum). "
+                      + "Strictest-wins per citation precedence." },
+      requires: ["pipes", "invUp", "invDn"],
+      eval(m){
+        const out = [];
+        for(const p of m.pipes){
+          if(!p.toId) continue;
+          const outbounds = outboundsAt(m, p.toId);
+          if(outbounds.length === 0) continue;
+          const aggOut = maxOutboundUsInvert(outbounds);
+          const dsInv = num(p.dsInvert);
+          if(!Number.isFinite(dsInv) || !Number.isFinite(aggOut)) continue;
+          const drop = dsInv - aggOut;
+          const sev = drop < T.invertDropMinFailFt ? "fail"
+                    : (drop < T.invertDropMinWarnFt ? "warn" : null);
+          if(!sev) continue;
+          out.push(finding(this, sev, pipeTarget(p),
+            "At " + p.toId + ", inbound D/S invert " + f2(dsInv)
+              + " drops only " + f2(drop) + " ft to outbound U/S invert "
+              + f2(aggOut) + ".",
+            "≥ " + T.invertDropMinWarnFt.toFixed(2) + " ft",
+            f2(drop) + " ft"));
+        }
+        return out;
+      } },
+
     { id: "HYD-001", category: "hydraulic", title: "Velocity below self-cleansing minimum",
       citation: { source: "MDSHA Drainage Manual", section: "Ch. 5",
                   note: "Minimum velocity prevents sediment deposition." },

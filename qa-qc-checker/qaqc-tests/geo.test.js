@@ -211,3 +211,57 @@ test("GEO-013 picks the worst-case (highest) outbound crown at a branching struc
       `detail must reference the max-outbound crown 314.50, got: ${f.detail}`);
   }
 });
+
+test("GEO-014 passes on a clean model (0.50 ft drop at MH-1)", () => {
+  const got = only(cleanModel(), "GEO-014");
+  assert.equal(got.length, 1);
+  assert.equal(got[0].severity, "pass");
+});
+
+test("GEO-014 warns when inbound→outbound drop is between 0.1 and 0.2 ft", () => {
+  // Raise outbound usInvert from 311.40 to 311.75. Drop = 311.90 - 311.75 = 0.15 ft.
+  const m = withDefect(mm => { mm.pipes[2].usInvert = 311.75; });
+  const got = only(m, "GEO-014").filter(f => f.severity === "warn");
+  // Both inbound pipes to MH-1 warn.
+  assert.equal(got.length, 2);
+  for(const f of got){
+    assert.match(f.actual, /0\.15/);
+  }
+});
+
+test("GEO-014 fails when inbound→outbound drop is below 0.1 ft", () => {
+  // Raise outbound usInvert to 311.85. Drop = 311.90 - 311.85 = 0.05 ft.
+  const m = withDefect(mm => { mm.pipes[2].usInvert = 311.85; });
+  const got = only(m, "GEO-014").filter(f => f.severity === "fail");
+  assert.equal(got.length, 2);
+});
+
+test("GEO-014 skips outfall pipes", () => {
+  const got = only(cleanModel(), "GEO-014").filter(f => f.severity !== "pass");
+  const outfallTarget = got.find(f => f.target.id === "MH-1→OUT-1");
+  assert.equal(outfallTarget, undefined);
+});
+
+test("GEO-014 picks the worst-case (highest) outbound invert at a branching structure", () => {
+  // Keep the existing MH-1→OUT-1 (usInvert 311.40, drop 0.50 from inbound dsInv 311.90).
+  // Add a second outbound MH-1→OUT-2 with a very HIGH usInvert so the drop
+  // for that branch is near zero. Worst-case = max(311.40, 311.88) = 311.88
+  // → drop = 311.90 - 311.88 = 0.02 ft → fail on both inbounds.
+  const m = withDefect(mm => {
+    mm.pipes.push({
+      fromId:"MH-1", toId:"OUT-2", size:24, width:"", shape:"circular",
+      barrelCount:1, length:50, usInvert:311.88, dsInvert:311.60,
+      angle:0, n:0.013, _structureType:"manhole", _rim:316.80,
+      _inflowAngle1:"", _inflowAngle2:"", _capturedQOverride:"",
+    });
+    mm.structures.push({ structureId:"OUT-2", type:"outfall",
+                         rim:"", capturedQOverride:"" });
+  });
+  const got = only(m, "GEO-014").filter(f => f.severity === "fail");
+  // Drop = 311.90 - 311.88 = 0.02 ft < 0.1 → fail on both inbounds.
+  assert.equal(got.length, 2, `expected 2 fails from worst-case max aggregation, got ${got.length}`);
+  for(const f of got){
+    assert.ok(f.actual.includes("0.02"),
+      `detail must reference worst-case drop 0.02 ft, got: ${f.actual}`);
+  }
+});
