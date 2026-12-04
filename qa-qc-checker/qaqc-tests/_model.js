@@ -13,7 +13,7 @@ function cleanModel(){
         _structureType:"inlet", _rim:317.50, _inflowAngle1:"", _inflowAngle2:"",
         _capturedQOverride:"" },
       { fromId:"MH-1", toId:"OUT-1", size:24, width:"", shape:"circular", barrelCount:1,
-        length:150, usInvert:311.90, dsInvert:311.10, angle:0, n:0.013,
+        length:150, usInvert:311.40, dsInvert:310.60, angle:0, n:0.013,
         _structureType:"manhole", _rim:316.80, _inflowAngle1:30, _inflowAngle2:90,
         _capturedQOverride:"" },
     ],
