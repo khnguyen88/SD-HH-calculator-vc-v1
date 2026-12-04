@@ -1831,7 +1831,426 @@ def guard_hgl_25year_blank_row_formulas(wb):
     return guarded
 
 
+# ------------------------------------------------------------------
+# 2026-12-04 basic-layout standard: basic-only display columns.
+#
+# The user's Excel edit to template_basic inserted two read-out columns
+# right after "Manning Velocity (VF)" on STORM DRAIN COMPS:
+#   "Partial Flow Velocity (fs)" (=V of the partial-flow block) and
+#   "Depth (in)"                 (=Y of the partial-flow block * 12).
+# Every hard-coded post-Path-A letter in this builder predates them, so
+# main() strips them from the source first (the rest of the pipeline then
+# sees the layout it was written for), and re-inserts them after the
+# advanced build at the same semantic spot: right after the advanced
+# "Manning Velocity (VF)" column. Their formulas are re-pointed by row-8
+# header, so in advanced they read the shape-aware partial-flow block.
+# ------------------------------------------------------------------
+
+BASIC_DISPLAY_ANCHOR = "Manning Velocity (VF)"
+BASIC_DISPLAY_HEADERS = ("Partial Flow Velocity (fs)", "Depth (in)")
+
+
+def _sdc_header_cols(ws, row=8, max_col=120):
+    out = {}
+    for c in range(1, max_col + 1):
+        v = ws.cell(row=row, column=c).value
+        if isinstance(v, str) and v.strip():
+            out.setdefault(v.strip(), []).append(c)
+    return out
+
+
+def _find_display_block(ws):
+    """Return (first_col, count) of the display columns, or None."""
+    hdr = _sdc_header_cols(ws)
+    anchor = hdr.get(BASIC_DISPLAY_ANCHOR)
+    if not anchor:
+        return None
+    at = anchor[0] + 1
+    for i, name in enumerate(BASIC_DISPLAY_HEADERS):
+        v = ws.cell(row=8, column=at + i).value
+        if not (isinstance(v, str) and v.strip() == name):
+            return None
+    return at, len(BASIC_DISPLAY_HEADERS)
+
+
+def _iter_formula_cells(wb):
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                v = cell.value
+                if isinstance(v, ArrayFormula):
+                    yield ws, cell, v.text
+                elif isinstance(v, str) and v.startswith("="):
+                    yield ws, cell, v
+
+
+def _sdc_refs_into(wb, lo, hi, skip_cols=()):
+    """List formula cells holding an SDC ref whose column is in [lo, hi]."""
+    import openpyxl.utils as _u
+    hits = []
+    for ws, cell, text in _iter_formula_cells(wb):
+        if ws.title == SDC_SHEET and cell.column in skip_cols:
+            continue
+        for rx in (_PATH_A_CELL_REF_RE, _PATH_A_WCOL_REF_RE):
+            for m in rx.finditer(text):
+                sheet = m.group("sheet")
+                tgt = sheet.strip("'") if sheet else ws.title
+                if tgt.lower() != SDC_SHEET.lower():
+                    continue
+                cols = [m.group("col1")]
+                if m.groupdict().get("col2"):
+                    cols.append(m.group("col2"))
+                if any(lo <= _u.column_index_from_string(c) <= hi
+                       for c in cols):
+                    hits.append(f"{ws.title}!{cell.coordinate}")
+    return hits
+
+
+def _shift_sdc_refs_outside_strings(text, local_sheet, insert_at, amount):
+    """`_shift_refs_to_sdc` applied only outside "..." string literals.
+    The bare ref regex has no left word boundary, so inside a literal
+    like "DATA3!$B$" it reads ATA3 as a cell and rewrites it to ATC3."""
+    parts = re.split(r'("(?:[^"]|"")*")', text)
+    return "".join(
+        p if i % 2 else _shift_refs_to_sdc(p, local_sheet,
+                                           insert_at=insert_at, amount=amount)
+        for i, p in enumerate(parts))
+
+
+def _move_sdc_columns(wb, at, delta):
+    """Insert (delta>0) or delete (delta<0) whole SDC columns at `at` and
+    re-point every formula, array-formula ref and the Table4 ref. Sheet
+    metadata (merges, CF, DV, <col> widths) is fixed post-save by
+    `_move_sdc_metadata_xml`. Returns the removed TableColumn entries
+    on delete so they can be put back."""
+    import openpyxl.utils as _u
+    ws = wb[SDC_SHEET]
+    k = abs(delta)
+    if delta < 0:
+        bad = _sdc_refs_into(wb, at, at + k - 1, skip_cols=range(at, at + k))
+        if bad:
+            raise RuntimeError(f"cannot drop SDC cols {at}..{at+k-1}: "
+                               f"referenced by {bad[:5]}")
+        ws.delete_cols(at, k)
+        shift_from, amount = at + k, -k
+    else:
+        ws.insert_cols(at, k)
+        shift_from, amount = at, k
+    _shift_array_formula_refs(ws, shift_from, amount)
+    for w, cell, text in list(_iter_formula_cells(wb)):
+        new = _shift_sdc_refs_outside_strings(text, w.title, shift_from,
+                                              amount)
+        if new != text:
+            v = cell.value
+            cell.value = (ArrayFormula(v.ref, new)
+                          if isinstance(v, ArrayFormula) else new)
+    removed = []
+    for tbl in ws.tables.values():
+        m = re.match(r"^([A-Z]+)(\d+):([A-Z]+)(\d+)$", tbl.ref)
+        if not m:
+            continue
+        sc, sr, ec, er = m.groups()
+        s, e = (_u.column_index_from_string(sc),
+                _u.column_index_from_string(ec))
+        if at > e + (1 if delta > 0 else 0):
+            continue
+        pos = at - s
+        cols = list(tbl.tableColumns)
+        if delta < 0:
+            removed = cols[pos:pos + k]
+            del cols[pos:pos + k]
+        tbl.tableColumns = cols
+        tbl.ref = f"{sc}{sr}:{_u.get_column_letter(e + delta)}{er}"
+    return removed
+
+
+def _move_sdc_metadata_xml(path, at, delta, new_cols=()):
+    """Post-save companion to `_move_sdc_columns` (any sign). Shifts
+    mergeCells, CF/DV sqrefs and their formulas, and <col> ranges on the
+    SDC sheet part. On delete, ranges shrink and fully-deleted ones drop.
+    On insert, `new_cols` (list of {"width", "hidden"} dicts, one per
+    inserted column) become explicit <col> entries and any straddling
+    <col> range is split around them instead of widened."""
+    import os
+    import shutil
+    import tempfile
+    import zipfile
+    from openpyxl.utils import column_index_from_string as _ci
+
+    k = abs(delta)
+
+    def map_range(a, b):
+        if delta > 0:
+            na = a + k if a >= at else a
+            nb = b + k if b >= at else b
+            return na, nb
+        na = a if a < at else (at if a < at + k else a - k)
+        nb = b if b < at else (at - 1 if b < at + k else b - k)
+        return (na, nb) if na <= nb else None
+
+    def map_a1_range(rng):
+        parts = rng.split(":")
+        ms = [re.match(r"^(\$?)([A-Z]+)(\$?)(\d+)$", p) for p in parts]
+        if not all(ms):
+            return rng
+        a = _ci(ms[0].group(2))
+        b = _ci(ms[-1].group(2))
+        r = map_range(a, b)
+        if r is None:
+            return None
+        out = [f"{m.group(1)}{get_column_letter(c)}{m.group(3)}{m.group(4)}"
+               for m, c in zip(ms, (r if len(ms) == 2 else r[:1]))]
+        return ":".join(out)
+
+    def map_sqref(sq):
+        kept = [x for x in (map_a1_range(p) for p in sq.split()) if x]
+        return " ".join(kept)
+
+    with zipfile.ZipFile(path, "r") as z:
+        names = z.namelist()
+        payloads = {n: z.read(n) for n in names}
+    wb_xml = payloads["xl/workbook.xml"].decode("utf-8")
+    rels = payloads["xl/_rels/workbook.xml.rels"].decode("utf-8")
+    rid = None
+    for m in re.finditer(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"',
+                         wb_xml):
+        if m.group(1) == SDC_SHEET:
+            rid = m.group(2)
+    target = None
+    for m in re.finditer(r'<Relationship [^>]*/>', rels):
+        tag = m.group(0)
+        i = re.search(r'Id="([^"]+)"', tag)
+        t = re.search(r'Target="([^"]+)"', tag)
+        if i and t and i.group(1) == rid:
+            target = "xl/" + t.group(1).lstrip("/").removeprefix("xl/")
+    if target is None:
+        raise RuntimeError("SDC sheet part not found")
+    xml = payloads[target].decode("utf-8")
+
+    xml = re.sub(r'<mergeCell ref="([^"]+)"/>',
+                 lambda m: (f'<mergeCell ref="{map_a1_range(m.group(1))}"/>'
+                            if map_a1_range(m.group(1)) else ""), xml)
+    xml = re.sub(r'<mergeCells count="\d+"',
+                 lambda m: f'<mergeCells count="{xml.count("<mergeCell ref=")}"',
+                 xml)
+    shift_from, amount = (at, k) if delta > 0 else (at + k, -k)
+    xml = re.sub(
+        r'<(conditionalFormatting|dataValidation)\b.*?</\1>',
+        lambda blk: re.sub(
+            r'(<formula[12]?>)(.*?)(</formula[12]?>)',
+            lambda f: f.group(1) + _shift_sdc_refs_outside_strings(
+                f.group(2), SDC_SHEET, shift_from, amount) + f.group(3),
+            blk.group(0), flags=re.S),
+        xml, flags=re.S)
+    xml = re.sub(r'(<conditionalFormatting sqref=")([^"]+)(")',
+                 lambda m: m.group(1) + map_sqref(m.group(2)) + m.group(3),
+                 xml)
+    xml = re.sub(r'(<dataValidation [^>]*?sqref=")([^"]+)(")',
+                 lambda m: m.group(1) + map_sqref(m.group(2)) + m.group(3),
+                 xml)
+
+    XFD = 16384
+
+    def rebuild_cols(m):
+        tags = re.findall(r'<col [^>]*/>', m.group(0))
+        out = []
+        for tag in tags:
+            mi = int(re.search(r'min="(\d+)"', tag).group(1))
+            ma = int(re.search(r'max="(\d+)"', tag).group(1))
+            sentinel = ma == XFD
+
+            def emit(a, b):
+                t = re.sub(r'min="\d+"', f'min="{a}"', tag)
+                t = re.sub(r'max="\d+"', f'max="{b}"', t)
+                out.append((a, t))
+            if delta > 0 and new_cols and mi < at <= ma:
+                emit(mi, at - 1)
+                emit(at + k, XFD if sentinel else ma + k)
+                continue
+            r = map_range(mi, ma)
+            if r is None:
+                continue
+            a, b = r
+            emit(a, XFD if sentinel else b)
+        for i, spec in enumerate(new_cols):
+            c = at + i
+            attrs = f'min="{c}" max="{c}" width="{spec["width"]}" customWidth="1"'
+            if spec.get("hidden"):
+                attrs += ' hidden="1"'
+            out.append((c, f"<col {attrs}/>"))
+        out.sort(key=lambda x: x[0])
+        return "<cols>" + "".join(t for _, t in out) + "</cols>"
+    xml = re.sub(r'<cols>.*?</cols>', rebuild_cols, xml, flags=re.S)
+
+    payloads[target] = xml.encode("utf-8")
+    fd, tmp = tempfile.mkstemp(suffix=".xlsx",
+                               dir=os.path.dirname(os.path.abspath(path)))
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as out:
+            for n in names:
+                out.writestr(n, payloads[n])
+        shutil.move(tmp, path)
+    except Exception:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def strip_basic_display_columns(src, tmp_path):
+    """Copy `src` to `tmp_path` without the basic-only display columns.
+    Returns the captured columns (None if `src` has none)."""
+    import copy
+    import shutil
+    wb = openpyxl.load_workbook(src, data_only=False)
+    ws = wb[SDC_SHEET]
+    block = _find_display_block(ws)
+    if block is None:
+        shutil.copyfile(src, tmp_path)
+        return None
+    at, k = block
+    cols = []
+    for i in range(k):
+        c = at + i
+        letter = get_column_letter(c)
+        # Excel groups equal-width columns into one <col min max> range,
+        # which openpyxl keys by the range's first letter only.
+        dim = next((d for d in ws.column_dimensions.values()
+                    if d.min and d.max and d.min <= c <= d.max), None)
+        cells = {}
+        for r in range(1, PIPE_DATA_ROW_END + 1):
+            cell = ws.cell(row=r, column=c)
+            if cell.value is None and not cell.has_style:
+                continue
+            v = cell.value
+            cells[r] = {
+                "value": v.text if isinstance(v, ArrayFormula) else v,
+                "font": copy.copy(cell.font),
+                "fill": copy.copy(cell.fill),
+                "border": copy.copy(cell.border),
+                "alignment": copy.copy(cell.alignment),
+                "number_format": cell.number_format,
+            }
+        cols.append({
+            "header": ws.cell(row=8, column=c).value,
+            "basic_letter": letter,
+            "width": dim.width if dim and dim.width else 13.0,
+            "hidden": bool(dim.hidden) if dim else False,
+            "cells": cells,
+        })
+    # Header -> basic column, so data formulas can be re-pointed by name.
+    basic_hdr = _sdc_header_cols(ws)
+    removed = _move_sdc_columns(wb, at, -k)
+    wb.save(tmp_path)
+    _move_sdc_metadata_xml(tmp_path, at, -k)
+    return {"cols": cols, "basic_hdr": basic_hdr, "table_cols": removed}
+
+
+def _translate_by_header(formula, basic_hdr, adv_hdr):
+    """Re-point local col refs from basic letters to the advanced column
+    carrying the same row-8 header. Fails loudly on a header that is
+    missing or ambiguous in either layout."""
+    import openpyxl.utils as _u
+    by_col = {}
+    for name, cs in basic_hdr.items():
+        for c in cs:
+            by_col.setdefault(c, []).append(name)
+
+    def rep(m):
+        if m.group("sheet"):
+            return m.group(0)
+        out = []
+        for key in ("1", "2"):
+            col = m.groupdict().get("col" + key)
+            if not col:
+                continue
+            names = by_col.get(_u.column_index_from_string(col), [])
+            if len(names) != 1 or names[0] not in basic_hdr \
+                    or len(basic_hdr[names[0]]) != 1:
+                raise RuntimeError(f"basic col {col} has no unique header")
+            adv = adv_hdr.get(names[0]) or adv_hdr.get(
+                {"D": "D (in)"}.get(names[0], names[0]))
+            if not adv or len(adv) != 1:
+                raise RuntimeError(f"header {names[0]!r} not unique in "
+                                   f"advanced: {adv}")
+            out.append(m.group("abs_col" + key) + get_column_letter(adv[0])
+                       + m.group("abs_row" + key) + m.group("row" + key))
+        return ":".join(out)
+    return _PATH_A_CELL_REF_RE.sub(rep, formula)
+
+
+def reinsert_basic_display_columns(dst, captured):
+    """Put the captured display columns back into the built advanced file,
+    right after its "Manning Velocity (VF)" column."""
+    from openpyxl.worksheet.table import TableColumn
+    from openpyxl.styles import Alignment as _Al
+    wb = openpyxl.load_workbook(dst, data_only=False)
+    ws = wb[SDC_SHEET]
+    anchor = _sdc_header_cols(ws).get(BASIC_DISPLAY_ANCHOR)
+    if not anchor:
+        raise RuntimeError(f"advanced SDC has no {BASIC_DISPLAY_ANCHOR!r}")
+    at = anchor[0] + 1
+    k = len(captured["cols"])
+    _move_sdc_columns(wb, at, k)
+    adv_hdr = _sdc_header_cols(ws)
+    for i, col in enumerate(captured["cols"]):
+        c = at + i
+        for r, spec in col["cells"].items():
+            cell = ws.cell(row=r, column=c)
+            v = spec["value"]
+            if isinstance(v, str) and v.startswith("=") \
+                    and r >= PIPE_DATA_ROW_START:
+                v = _translate_by_header(v, captured["basic_hdr"], adv_hdr)
+            cell.value = v
+            cell.font = spec["font"]
+            cell.fill = spec["fill"]
+            cell.border = spec["border"]
+            cell.alignment = spec["alignment"]
+            cell.number_format = spec["number_format"]
+    # Table4 gets fresh column entries at the same position. Fresh ids
+    # (the padder already reused the basic ids) and no calculated-column
+    # formula: the cell formulas above are the source of truth.
+    for tbl in ws.tables.values():
+        m = re.match(r"^([A-Z]+)(\d+):([A-Z]+)(\d+)$", tbl.ref)
+        s = openpyxl.utils.column_index_from_string(m.group(1))
+        cols = list(tbl.tableColumns)
+        if at - s > len(cols):
+            continue
+        next_id = max(tc.id for tc in cols) + 1
+        names = {tc.name for tc in cols}
+        new = []
+        for i in range(k):
+            name = f"PF_Display_{i + 1}"
+            while name in names:
+                name += "_"
+            new.append(TableColumn(id=next_id + i, name=name))
+        cols[at - s:at - s] = new
+        tbl.tableColumns = cols
+    _fix_downstream_str_type_vlookup_index(wb)
+    wb.save(dst)
+    _move_sdc_metadata_xml(
+        dst, at, k,
+        new_cols=[{"width": c["width"], "hidden": c["hidden"]}
+                  for c in captured["cols"]])
+    return at
+
+
 def main(src, dst):
+    import os
+    import tempfile
+    fd, stripped = tempfile.mkstemp(suffix=".xlsx")
+    os.close(fd)
+    try:
+        captured = strip_basic_display_columns(src, stripped)
+        _main_pipeline(stripped, dst)
+    finally:
+        os.remove(stripped)
+    if captured:
+        reinsert_basic_display_columns(dst, captured)
+    print(f"wrote {dst}")
+
+
+def _main_pipeline(src, dst):
     wb = openpyxl.load_workbook(src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
@@ -1865,7 +2284,8 @@ def main(src, dst):
         _shift_sdc_sheet_metadata(dst, insert_at=PATH_A_INSERT_AT,
                                   shift_by=PATH_A_SHIFT_BY)
     # Transition checks (spec 2026-12-03): three SDC columns at BO/BP/BQ
-    # for match-crown + min-invert-drop warnings. Helper is shared with
+    # (BQ/BR/BS in the final file, after main() re-inserts the basic
+    # display columns) for match-crown + min-invert-drop warnings. Helper is shared with
     # the one-shot basic-template patcher. Must run AFTER
     # _shift_sdc_sheet_metadata so our new BQ conditional-formatting range
     # isn't itself shifted to BT by the sheet3 metadata rewriter.
@@ -1881,7 +2301,6 @@ def main(src, dst):
     )
     fix_ex_i3_outbound_invert(wb2["STORM DRAIN COMPS"])
     wb2.save(dst)
-    print(f"wrote {dst}")
 
 
 # 2026-12-04 follow-up 2: GEO-014 surfaced a real 0.04 ft invert drop at

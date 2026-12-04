@@ -66,6 +66,15 @@ carry out of the box:
 Sheet: `STORM DRAIN COMPS`, Excel Table `Table4`, rows 10–98.
 Jurisdiction / design-storm cells: `T3` / `H3` on the same sheet.
 
+> **Letters below are the basic template's (2026-12-04 layout standard).**
+> Both readers and the writer resolve these columns by their row-8 header
+> (`sdcColumnMap` in `xlsx-shape-reader.js`, `sdcWriteCols` in
+> `xlsx-writer.js`); the letters are only the fallback. The advanced
+> template carries the same headers further right (Spec 7 Path A +3 at
+> O; e.g. Str Type `AF`, rim `AG`, captured-Q `AP`). Basic's
+> "Partial Flow Velocity (fs)" / "Depth (in)" display columns sit at W/X
+> (advanced Z/AA) and are formula-only, never read or written.
+
 | Source | Calculator field |
 |---|---|
 | `STORM DRAIN COMPS!A{row}` | `fromId` |
@@ -76,11 +85,11 @@ Jurisdiction / design-storm cells: `T3` / `H3` on the same sheet.
 | `STORM DRAIN COMPS!Q{row}` | `invertDsFt` |
 | `STORM DRAIN COMPS!R{row}` | `inflowAngleDeg` — "Angle Out of Pipe (Deg)" |
 | `STORM DRAIN COMPS!S{row}` | `manningN` |
-| `STORM DRAIN COMPS!AA{row}` | `structureType` (Inlet/Manhole/Bend/Junction/Flow Splitter/Outfall) |
-| `STORM DRAIN COMPS!AB{row}` | `rimElevFt` |
-| `STORM DRAIN COMPS!AG{row}` | `inflowAngle1Deg` (2-inflow structures) |
-| `STORM DRAIN COMPS!AH{row}` | `inflowAngle2Deg` (2-inflow structures) |
-| `STORM DRAIN COMPS!AK{row}` | `lateralFlowCfs` (user-typed) |
+| `STORM DRAIN COMPS!AC{row}` | `structureType` (Inlet/Manhole/Bend/Junction/Flow Splitter/Outfall) |
+| `STORM DRAIN COMPS!AD{row}` | `rimElevFt` |
+| `STORM DRAIN COMPS!AI{row}` | `inflowAngle1Deg` (2-inflow structures) |
+| `STORM DRAIN COMPS!AJ{row}` | `inflowAngle2Deg` (2-inflow structures) |
+| `STORM DRAIN COMPS!AM{row}` | `lateralFlowCfs` (user-typed) |
 | `STORM DRAIN COMPS!T3` | `jurisdiction` |
 | `STORM DRAIN COMPS!H3` | `designStormYr` |
 
@@ -95,7 +104,7 @@ Spec-3 implementers: read the live header row, not the analysis doc.
 
 Robust is `Simple + extras`. The Simple pipe-row read path (§3) applies
 verbatim: rows 10-98 of STORM DRAIN COMPS, same columns A/B/N/O/P/Q/R/S/
-AA/AB/AG/AH/AK. Shape detection returns "robust" only when the
+AC/AD/AI/AJ/AM (basic letters; header-resolved). Shape detection returns "robust" only when the
 STORM DRAIN COMPS sheet AND the Outlet Structures sheet are both present.
 
 Robust-ONLY sheets layered on top of the Simple read:

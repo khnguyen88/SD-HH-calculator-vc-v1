@@ -30,7 +30,7 @@ GOLDEN = HERE.parent / "calc-templates" / "template_advanced.xlsx"
 # Drift signal only: if the snapshot's SHA differs from this value the
 # session emits a warning and continues. Update this value in the same
 # commit that intentionally changes WIP.
-WIP_SHA256 = "f8053a5589a4ddfdf02807e65ababe495243deae8f65c7f6812b773ca7aa2385"
+WIP_SHA256 = "aa1002484d92ddec9d816a218a58acad5127dd389ffb3bdda057e9d69b5ce265"
 
 _WIP_SNAPSHOT_HOLDER = {}
 
@@ -70,6 +70,18 @@ def wip_src(_wip_snapshot):
     # Public handle for the snapshot. Spec-2 fixtures and in-process per-task
     # fixtures use this instead of touching the live WIP.
     return _wip_snapshot
+
+
+@pytest.fixture(scope="session")
+def pipeline_src(_wip_snapshot, tmp_path_factory):
+    # What build_golden's step functions actually receive: the WIP minus
+    # the basic-only display columns (Partial Flow Velocity / Depth),
+    # which main() strips first and re-inserts after the advanced build.
+    sys.path.insert(0, str(HERE))
+    from build_golden import strip_basic_display_columns
+    out = tmp_path_factory.mktemp("pipeline_src") / "template_basic_stripped.xlsx"
+    strip_basic_display_columns(str(_wip_snapshot), str(out))
+    return out
 
 
 @pytest.fixture(scope="module")

@@ -27,22 +27,23 @@ from build_golden import (
 
 
 @pytest.fixture(scope="module")
-def config_wb(wip_src):
+def config_wb(pipeline_src):
     """In-process fixture: load WIP snapshot, run only add_config_sheet, return wb.
 
     Allows test_config_* tests to pass while later tasks are still stubs.
-    Uses the session-wide WIP snapshot from conftest.py (wip_src) so Spec-1's
+    Uses the session-wide WIP snapshot from conftest.py (pipeline_src: the WIP minus the basic-only display
+    columns, exactly what main() feeds the step functions) so Spec-1's
     repaired_wb fixture can't clobber the bytes mid-session.
     """
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     return wb
 
 
 @pytest.fixture(scope="module")
-def junction_wb(wip_src):
+def junction_wb(pipeline_src):
     """In-process fixture: Task 1 + Task 2 edits only."""
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     return wb
@@ -65,12 +66,12 @@ def test_config_sheet_exists_and_is_last_tab(config_wb):
     )
 
 
-def test_config_sheet_sixteen_originals_preserved_in_order(config_wb, wip_src):
+def test_config_sheet_sixteen_originals_preserved_in_order(config_wb, pipeline_src):
     # The 16 original tabs appear in their original order, followed by Config.
     # Read sheet names from the WIP snapshot directly instead of depending on
     # Spec-1's repaired_wb fixture (which writes to the live WIP file and
     # conflicts with external file holders).
-    wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wip_wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     originals = [n for n in config_wb.sheetnames if n != "Config"]
     assert originals == wip_wb.sheetnames, (
         f"original tab order changed:\n  wip:    {wip_wb.sheetnames}\n"
@@ -330,11 +331,11 @@ def test_config_comparison_block_stays_in_j_through_o(config_wb):
 # Task 2: rewire_junction_angle_rule
 # ---------------------------------------------------------------------------
 
-def test_junction_wip_has_max_pattern_originally(wip_src):
+def test_junction_wip_has_max_pattern_originally(pipeline_src):
     # Control test: confirms the WIP's AD10 still carries the MAX pattern
-    # before Edit 2 runs. Reads wip_src (snapshot), not repaired_wb, to stay
+    # before Edit 2 runs. Reads pipeline_src (stripped snapshot), not repaired_wb, to stay
     # isolated from Spec-1 fixture side effects.
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     ws = wb["STORM DRAIN COMPS"]
     ad10 = ws["AD10"].value
     text = getattr(ad10, "text", None) or (ad10 if isinstance(ad10, str) else None)
@@ -394,12 +395,12 @@ def test_junction_ar_min_helper_populated(junction_wb):
         assert text and "MIN" in text, f"helper col row {r} missing MIN: {text!r}"
 
 
-def test_junction_helper_cell_was_empty_in_wip(junction_wb, wip_src):
+def test_junction_helper_cell_was_empty_in_wip(junction_wb, pipeline_src):
     # The chosen helper column must NOT have overwritten a user-typed value
     # in the WIP. AJ in WIP is a Table4 pass-through formula on every row;
     # if the builder chose AJ as the helper, something went wrong.
     gws = junction_wb["STORM DRAIN COMPS"]
-    wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wip_wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     wws = wip_wb["STORM DRAIN COMPS"]
     helper_col = None
     for col in range(1, gws.max_column + 2):
@@ -419,10 +420,10 @@ def test_junction_helper_cell_was_empty_in_wip(junction_wb, wip_src):
             )
 
 
-def test_junction_rewire_idempotent(wip_src):
+def test_junction_rewire_idempotent(pipeline_src):
     # Running rewire_junction_angle_rule twice must produce identical output
     # and leave no orphaned helper columns in the BE-BT horizon.
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     ws = wb["STORM DRAIN COMPS"]
@@ -465,9 +466,9 @@ CLEARANCE_HEADERS = ("Crown+1ft Check", "Rim-1ft Check", "Clearance Governing")
 
 
 @pytest.fixture(scope="module")
-def hgl_clearance_wb(wip_src):
+def hgl_clearance_wb(pipeline_src):
     """In-process fixture: Tasks 1 + 2 + 3 edits only."""
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -475,9 +476,9 @@ def hgl_clearance_wb(wip_src):
 
 
 @pytest.fixture(scope="module")
-def hgl_method_wb(wip_src):
+def hgl_method_wb(pipeline_src):
     """In-process fixture: Tasks 1 + 2 + 3 + 4 edits only."""
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -555,9 +556,9 @@ def test_hgl_25year_print_area_set(hgl_clearance_wb):
     assert ws.print_area, "HGL(25YEAR) print_area should be set by Edit 3"
 
 
-def test_hgl_clearance_idempotent(wip_src):
+def test_hgl_clearance_idempotent(pipeline_src):
     # Running Edit 3 twice must not add duplicate columns or drift values.
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -627,8 +628,8 @@ def test_hgl_method_annotation_inside_print_area(hgl_method_wb):
         )
 
 
-def test_hgl_method_annotation_idempotent(wip_src):
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+def test_hgl_method_annotation_idempotent(pipeline_src):
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -644,9 +645,9 @@ def test_hgl_method_annotation_idempotent(wip_src):
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def cfactor_tc_wb(wip_src):
+def cfactor_tc_wb(pipeline_src):
     """In-process fixture: Tasks 1-5 edits only."""
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -693,8 +694,8 @@ def test_cfactor_tc_formula_structure_table_3_3(cfactor_tc_wb):
         assert tc_val in v6, f"Tc value {tc_val!r} missing from W6 formula: {v6!r}"
 
 
-def test_cfactor_column_v_untouched_by_edit_5(wip_src, cfactor_tc_wb):
-    wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
+def test_cfactor_column_v_untouched_by_edit_5(pipeline_src, cfactor_tc_wb):
+    wip_wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     w_wip = wip_wb["C_FACTOR"]
     w_gold = cfactor_tc_wb["C_FACTOR"]
     for r in range(CFACTOR_DATA_START, CFACTOR_DATA_END + 1):
@@ -704,10 +705,10 @@ def test_cfactor_column_v_untouched_by_edit_5(wip_src, cfactor_tc_wb):
         )
 
 
-def test_cfactor_column_i_untouched_by_edit_5(wip_src, cfactor_tc_wb):
+def test_cfactor_column_i_untouched_by_edit_5(pipeline_src, cfactor_tc_wb):
     # Column I is C-Soil Group Impervious Area (feeds composite-C on col M).
     # Edit 5 must NOT touch it, regardless of what Spec-1 U7 claimed.
-    wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wip_wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     w_wip = wip_wb["C_FACTOR"]
     w_gold = cfactor_tc_wb["C_FACTOR"]
     for r in range(CFACTOR_DATA_START, CFACTOR_DATA_END + 1):
@@ -716,8 +717,8 @@ def test_cfactor_column_i_untouched_by_edit_5(wip_src, cfactor_tc_wb):
         )
 
 
-def test_cfactor_tc_edit_idempotent(wip_src):
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+def test_cfactor_tc_edit_idempotent(pipeline_src):
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -734,9 +735,9 @@ def test_cfactor_tc_edit_idempotent(wip_src):
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def equations_wb(wip_src):
+def equations_wb(pipeline_src):
     """In-process fixture: all six edits."""
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -797,8 +798,8 @@ def test_equations_pg_citation_appears(equations_wb):
     assert found, "PG C I-2 citation (HGL clearance disclosure) missing"
 
 
-def test_equations_annotation_idempotent(wip_src):
-    wb = openpyxl.load_workbook(wip_src, data_only=False)
+def test_equations_annotation_idempotent(pipeline_src):
+    wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     add_config_sheet(wb)
     rewire_junction_angle_rule(wb)
     add_hgl_crown_ceiling_checks(wb)
@@ -857,8 +858,8 @@ def test_invariants_seventeen_sheets_config_last(golden_built):
     assert "DATA3" in golden_built.sheetnames
 
 
-def test_invariants_original_sheet_order_preserved(wip_src, golden_built):
-    wip_wb = openpyxl.load_workbook(wip_src, data_only=False)
+def test_invariants_original_sheet_order_preserved(pipeline_src, golden_built):
+    wip_wb = openpyxl.load_workbook(pipeline_src, data_only=False)
     added_by_golden = {"Config", "DATA3"}
     originals = [n for n in golden_built.sheetnames if n not in added_by_golden]
     assert originals == wip_wb.sheetnames
@@ -910,15 +911,15 @@ def test_bm_header_and_formula_shape(golden_built):
     non-circular rows with blank O and populated P default to P.
     """
     sdc = golden_built["STORM DRAIN COMPS"]
-    assert sdc["BM8"].value == "H_eff (in)"
+    assert sdc["BO8"].value == "H_eff (in)"
     for r in range(10, 99):
-        f = sdc.cell(row=r, column=65).value  # BM is col 65
-        assert f is not None, f"BM{r} empty"
+        f = sdc.cell(row=r, column=67).value  # BO is col 67
+        assert f is not None, f"BO{r} empty"
         assert f'=IF(N{r}="circular",O{r}' in f, (
-            f"BM{r} missing circular passthrough ({f!r})"
+            f"BO{r} missing circular passthrough ({f!r})"
         )
         assert f'IF(AND(O{r}="",P{r}<>""),P{r},O{r})' in f, (
-            f"BM{r} missing non-circular default branch ({f!r})"
+            f"BO{r} missing non-circular default branch ({f!r})"
         )
 
 
@@ -927,15 +928,15 @@ def test_bn_header_and_formula_shape(golden_built):
     non-circular rows with blank P and populated O default to O.
     """
     sdc = golden_built["STORM DRAIN COMPS"]
-    assert sdc["BN8"].value == "W_eff (in)"
+    assert sdc["BP8"].value == "W_eff (in)"
     for r in range(10, 99):
-        f = sdc.cell(row=r, column=66).value  # BN is col 66
-        assert f is not None, f"BN{r} empty"
+        f = sdc.cell(row=r, column=68).value  # BP is col 68
+        assert f is not None, f"BP{r} empty"
         assert f'=IF(N{r}="circular",""' in f, (
-            f"BN{r} missing circular blank ({f!r})"
+            f"BP{r} missing circular blank ({f!r})"
         )
         assert f'IF(AND(P{r}="",O{r}<>""),O{r},P{r})' in f, (
-            f"BN{r} missing non-circular default branch ({f!r})"
+            f"BP{r} missing non-circular default branch ({f!r})"
         )
 
 
@@ -945,16 +946,16 @@ def test_bi_bj_bk_consume_effective_dims(golden_built):
     """
     sdc = golden_built["STORM DRAIN COMPS"]
     for r in range(10, 99):
-        fbi = sdc.cell(row=r, column=61).value
-        fbj = sdc.cell(row=r, column=62).value
-        fbk = sdc.cell(row=r, column=63).value
-        for col, f in (("BI", fbi), ("BJ", fbj), ("BK", fbk)):
+        fbi = sdc.cell(row=r, column=63).value
+        fbj = sdc.cell(row=r, column=64).value
+        fbk = sdc.cell(row=r, column=65).value
+        for col, f in (("BK", fbi), ("BL", fbj), ("BM", fbk)):
             assert f is not None, f"{col}{r} empty"
-            assert f"BM{r}" in f, (
-                f"{col}{r} does not reference BM{r} ({f!r})"
+            assert f"BO{r}" in f, (
+                f"{col}{r} does not reference BO{r} ({f!r})"
             )
-            assert f"BN{r}" in f, (
-                f"{col}{r} does not reference BN{r} ({f!r})"
+            assert f"BP{r}" in f, (
+                f"{col}{r} does not reference BP{r} ({f!r})"
             )
 
 
@@ -965,13 +966,13 @@ def test_outer_guard_is_and_not_or(golden_built):
     """
     sdc = golden_built["STORM DRAIN COMPS"]
     for r in range(10, 99):
-        for col_idx, col_name in ((61, "BI"), (62, "BJ"), (63, "BK")):
+        for col_idx, col_name in ((63, "BK"), (64, "BL"), (65, "BM")):
             f = sdc.cell(row=r, column=col_idx).value
             assert f"OR(O{r}" not in f, (
                 f"{col_name}{r} still carries OR(O=...,P=...) guard: {f!r}"
             )
-            assert f'AND(BM{r}="",BN{r}="")' in f, (
-                f"{col_name}{r} missing AND guard on BM/BN: {f!r}"
+            assert f'AND(BO{r}="",BP{r}="")' in f, (
+                f"{col_name}{r} missing AND guard on BM/BP: {f!r}"
             )
 
 
@@ -994,13 +995,13 @@ def test_k_column_is_cse_max_of_if_pattern(golden_built):
         )
         f = v.text
         assert "XLOOKUP" not in f, (
-            f"K{r} still uses XLOOKUP ({f!r}); expected MAX-of-IF"
+            f"K{r} still uses XLOOKUP ({f!r}); expected MAX-of-IH"
         )
         assert "INDEX(" not in f, (
             f"K{r} still uses INDEX/MATCH first-match ({f!r}); "
             f"expected MAX-of-IF all-matches"
         )
-        assert "$K$10:$K$98+$AA$10:$AA$98" in f, (
+        assert "$K$10:$K$98+$AC$10:$AC$98" in f, (
             f"K{r} array-add of K+AA (time in pipe) missing ({f!r})"
         )
         assert f"IF(ROW($B$10:$B$98)=ROW(),\"\",$B$10:$B$98)=A{r}" in f, (
@@ -1035,9 +1036,9 @@ def test_hgl_whole_column_lookups_target_post_shift_columns(golden_built):
         "C": "S",    # U/S invert elevation
         "E": "T",    # D/S invert elevation
         "H": "R",    # pipe length
-        "I": "AB",   # friction slope
-        "L": "AI",   # structure loss
-        "N": "AE",   # rim / opening elevation
+        "I": "AD",   # friction slope
+        "L": "AK",   # structure loss
+        "N": "AG",   # rim / opening elevation
     }
     ws = golden_built["HGL"]
     for col_letter, want in expected.items():
@@ -1067,8 +1068,8 @@ def test_hgl_25year_rim_lookup_targets_rim_column(golden_built):
     ws = golden_built["HGL(25YEAR)"]
     text = _formula_text(ws["X7"].value)
     assert text, "HGL(25YEAR)!X7 has no formula"
-    assert "'STORM DRAIN COMPS'!$AE:$AE" in text, (
-        f"HGL(25YEAR)!X7 rim lookup does not target rim column AE: {text!r}"
+    assert "'STORM DRAIN COMPS'!$AG:$AG" in text, (
+        f"HGL(25YEAR)!X7 rim lookup does not target rim column AG: {text!r}"
     )
 
 
@@ -1203,17 +1204,18 @@ def test_golden_contains_no_let(golden_built):
 
 
 # ---------------------------------------------------------------------------
-# Transition checks: three SDC columns at BO/BP/BQ (spec 2026-12-03)
+# Transition checks: three SDC columns at BQ/BR/BS (spec 2026-12-03;
+# BO/BP/BQ before the basic display columns are re-inserted at Z/AA)
 # ---------------------------------------------------------------------------
 
 def test_golden_has_transition_check_columns(golden_built):
     """build_golden.py must add the three transition-check columns at
-    BO/BP/BQ after its existing enrichment edits."""
+    BQ/BR/BS after its existing enrichment edits."""
     sdc = golden_built["STORM DRAIN COMPS"]
-    assert sdc["BO8"].value == "Crown Drop (ft)"
-    assert sdc["BP8"].value == "Invert Drop (ft)"
-    assert sdc["BQ8"].value == "Transition Status"
-    bo10 = sdc["BO10"].value
+    assert sdc["BQ8"].value == "Crown Drop (ft)"
+    assert sdc["BR8"].value == "Invert Drop (ft)"
+    assert sdc["BS8"].value == "Transition Status"
+    bo10 = sdc["BQ10"].value
     assert isinstance(bo10, str) and bo10.startswith("=")
     assert "T10" in bo10 and "MATCH(B10" in bo10
 
@@ -1226,7 +1228,7 @@ def test_golden_transition_cf_rules_present(golden_built):
     cf = sdc.conditional_formatting
     bq_count = sum(
         len(rules) for key, rules in cf._cf_rules.items()
-        if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
+        if any(str(rng).startswith("BS") for rng in key.sqref.ranges)
     )
     assert bq_count == 2, (
         f"golden has {bq_count} CF rules on BQ (expected 2 — one warn, one FAIL)"
@@ -1244,7 +1246,7 @@ def test_golden_cf_rules_idempotent(golden_built_twice):
     cf = sdc.conditional_formatting
     bq_rule_count = sum(
         len(rules) for key, rules in cf._cf_rules.items()
-        if any(str(rng).startswith("BQ") for rng in key.sqref.ranges)
+        if any(str(rng).startswith("BS") for rng in key.sqref.ranges)
     )
     assert bq_rule_count == 2, (
         f"re-built golden has {bq_rule_count} CF rules on BQ "
