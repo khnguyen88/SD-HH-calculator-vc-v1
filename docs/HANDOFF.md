@@ -2,6 +2,14 @@
 
 Last updated: 2026-12-04.
 
+2026-12-04 (latest): new **standalone Partial-Flow Pipe Calculator** in
+`partial-flow-calculator/` (dev HTML + `lib/pf-engine.js` + `lib/pf-data.js`,
+`build-pf.js` -> `partial-flow-calculator.html`, tests in `pf-tests/`, 14
+passing). Shares no code with the other apps. Deployed as `partial-flow.html`
+on gh-pages. Spec, plan and the user's saved prompt are at
+`docs/superpowers/specs/2026-12-04-partial-flow-calculator-{design,prompt}.md`
+and `docs/superpowers/plans/2026-12-04-partial-flow-calculator.md`.
+
 2026-12-04 (later): closed both pending follow-ups
 (`docs/superpowers/specs/2026-12-04-pending-followups.md`).
 (1) Basic now carries Crown Drop / Invert Drop / Transition Status at
