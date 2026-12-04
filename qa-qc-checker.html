@@ -1712,6 +1712,70 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     return "hec22";
   }
 
+  function colLetter(ci){
+    let s = "";
+    while(ci > 0){
+      s = String.fromCharCode(65 + ((ci - 1) % 26)) + s;
+      ci = Math.floor((ci - 1) / 26);
+    }
+    return s;
+  }
+
+  // STORM DRAIN COMPS row-8 headers are stable across template layouts
+  // (pre-Spec-7 WIP and post-Spec-7 golden) except where Spec 7 inserted
+  // columns. Resolve column letters from those headers, falling back to
+  // the layout's hard-coded letters when a header is missing.
+  function sdcRow8Headers(sdc){
+    const out = {};
+    for(let ci = 1; ci <= 64; ci++){
+      const c = sdc[colLetter(ci) + "8"];
+      if(c && c.v != null && String(c.v).trim()){
+        out[String(c.v).trim()] = colLetter(ci);
+      }
+    }
+    return out;
+  }
+
+  function sdcColumnMap(sdc){
+    const headers = sdcRow8Headers(sdc);
+    const byHeader = (t) => (t in headers) ? headers[t] : null;
+    const byPrefix = (p) => {
+      for(const k of Object.keys(headers)){
+        if(k.indexOf(p) === 0) return headers[k];
+      }
+      return null;
+    };
+    // Layout fallback letters. Modern = post-Spec-7 (Path A inserted
+    // Pipe Shape/Width/# at O/P/Q, shifting everything at col 15+ by 3).
+    const modern = !!byHeader("Pipe Shape");
+    const L = modern
+      ? { shape:"N", size:"O", width:"P", barrels:"Q", len:"R", usInv:"S",
+          dsInv:"T", angle:"U", n:"V", type:"AD", rim:"AE", capQ:"AN",
+          inf1:"AJ", inf2:"AK" }
+      : { shape:null, size:"N", width:null, barrels:null, len:"O", usInv:"P",
+          dsInv:"Q", angle:"R", n:"S", type:"AA", rim:"AB", capQ:"AK",
+          inf1:"AG", inf2:"AH" };
+    return {
+      shape:   byHeader("Pipe Shape") || L.shape,
+      // 'Size (In)' (pre-Spec-7) vs 'Size/Height (in)' (golden).
+      size:    byPrefix("Size") || L.size,
+      width:   byHeader("Width (in)") || L.width,
+      barrels: byHeader("#") || L.barrels,
+      len:     byHeader("Length (Ft)") || L.len,
+      usInv:   byHeader("U/S Invert Elevation") || L.usInv,
+      dsInv:   byHeader("D/S Invert Elevation") || L.dsInv,
+      angle:   byPrefix("Angle Out of Pipe") || L.angle,
+      n:       byHeader("Manning Coeff") || L.n,
+      type:    byHeader("Str Type (From)") || L.type,
+      rim:     byHeader("Str Top Elevation or Opening (From)") || L.rim,
+      capQ:    byHeader("PIPE LOW INVERT ELEVATION") || L.capQ,
+      // No row-8 headers for the inflow-angle columns in either layout,
+      // and no consumer reads these fields — letters only.
+      inf1:    L.inf1,
+      inf2:    L.inf2,
+    };
+  }
+
   function readSimpleWorkbook(wb){
     const sdc = wb.Sheets["STORM DRAIN COMPS"];
     if(!sdc) throw new Error("Missing STORM DRAIN COMPS sheet");
@@ -1722,20 +1786,17 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       return (c.v !== undefined && c.v !== null) ? c.v : "";
     };
 
+    const col = sdcColumnMap(sdc);
+    const at = (letter, r) => letter ? cell(letter + r) : "";
+
     const pipes = [];
     for(let r = 10; r <= 98; r++){
       const fromId = cell("A"+r);
       if(fromId === "" || fromId == null) continue;
-      // Spec 7 Path A: Pipe Shape at N, Size/Height at O, Width at P, # at Q
-      // — matches the golden row-8 headers and the writer at dev HTML ~6439.
-      // All existing SDC columns at col 15+ shifted right by 3. Pre-Spec-7
-      // Length/USInv/DSInv (O/P/Q) → R/S/T. Angle R → U. Manning n S → V.
-      // AA structure type → AD. AB rim → AE. AG/AH inflow angles → AJ/AK.
-      // AK captured-Q override → AN. Jurisdiction T3 → W3.
-      const rawShape = cell("N"+r);
-      const rawWidth = cell("P"+r);
-      const rawBarrels = cell("Q"+r);
-      const len = cell("R"+r), usInv = cell("S"+r), dsInv = cell("T"+r);
+      const rawShape = at(col.shape, r);
+      const rawWidth = at(col.width, r);
+      const rawBarrels = at(col.barrels, r);
+      const len = at(col.len, r), usInv = at(col.usInv, r), dsInv = at(col.dsInv, r);
       // The golden's slope column is a formula, so SheetJS hands back no value.
       // Derive it from the inverts, which do round-trip, instead of importing 0.
       const slope = (len > 0 && usInv !== "" && dsInv !== "")
@@ -1743,27 +1804,34 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       pipes.push({
         fromId: String(fromId),
         toId: String(cell("B"+r)||""),
-        size: cell("O"+r),
+        size: at(col.size, r),
         slope: slope,
         width: (rawWidth === "" || rawWidth == null) ? "" : rawWidth,
         shape: (rawShape === "" || rawShape == null)
           ? "circular" : String(rawShape).toLowerCase(),
         barrelCount: (rawBarrels === "" || rawBarrels == null)
           ? 1 : Number(rawBarrels),
-        length: cell("R"+r),
-        usInvert: cell("S"+r),
-        dsInvert: cell("T"+r),
-        angle: cell("U"+r),
-        n: cell("V"+r),
-        _structureType: cell("AD"+r),
-        _rim: cell("AE"+r),
-        _inflowAngle1: cell("AJ"+r),
-        _inflowAngle2: cell("AK"+r),
-        _capturedQOverride: cell("AN"+r),
+        length: len,
+        usInvert: usInv,
+        dsInvert: dsInv,
+        angle: at(col.angle, r),
+        n: at(col.n, r),
+        _structureType: at(col.type, r),
+        _rim: at(col.rim, r),
+        _inflowAngle1: at(col.inf1, r),
+        _inflowAngle2: at(col.inf2, r),
+        _capturedQOverride: at(col.capQ, r),
       });
     }
 
-    const jurisdiction = cell("W3") || "MCDOT";
+    // Jurisdiction cell moved with Spec 7 (T3 → W3). Scan row 3 for the
+    // County string instead of pinning a letter; default MCDOT.
+    let jurisdiction = "";
+    for(let ci = 1; ci <= 64 && !jurisdiction; ci++){
+      const v = cell(colLetter(ci) + "3");
+      if(v && /county/i.test(String(v))) jurisdiction = String(v);
+    }
+    if(!jurisdiction) jurisdiction = "MCDOT";
     const pipeStorm    = cell("H3") || "10yr";
 
     // Pass 1: every unique fromId and toId becomes a structure.
@@ -2342,6 +2410,41 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     return up + d / 12;
   }
 
+  /* Return the array of pipes whose fromId equals structureId (the
+     pipes leaving this structure). Never returns undefined. */
+  function outboundsAt(model, structureId){
+    const out = [];
+    for(const p of model.pipes){
+      if(p.fromId === structureId) out.push(p);
+    }
+    return out;
+  }
+
+  /* Return the maximum U/S crown across the given outbound pipes, or
+     NaN if none have a numeric crown. Worst case for match-crown — the
+     HIGHEST outbound value is most likely to violate (most likely to
+     rise above inbound crown). */
+  function maxOutboundCrown(outbounds){
+    let m = -Infinity;
+    for(const p of outbounds){
+      const c = crownElev(p);
+      if(Number.isFinite(c) && c > m) m = c;
+    }
+    return m === -Infinity ? NaN : m;
+  }
+
+  /* Return the maximum U/S invert across the given outbound pipes, or
+     NaN. Worst case for min-drop — the HIGHEST outbound value is most
+     likely to violate (highest invert = smallest drop from inbound). */
+  function maxOutboundUsInvert(outbounds){
+    let m = -Infinity;
+    for(const p of outbounds){
+      const v = num(p.usInvert);
+      if(Number.isFinite(v) && v > m) m = v;
+    }
+    return m === -Infinity ? NaN : m;
+  }
+
   /* Adjacency as from→[pipes], plus the sets needed for topology rules.
      A pipe with a blank toId is an outfall-terminating pipe — its From is
      still a real network node (not a dead-end leaf), and the pipe itself
@@ -2433,6 +2536,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     rcpTcFailMin:  1.0,   // min, absolute
     rcpHglWarnFt:  0.01,  // ft — elevations are reported to 0.01
     rcpHglFailFt:  0.10,  // ft
+    invertDropMinWarnFt: 0.2,   // ft — MDSHA §5.2.5 D p 5-6 (standard design drop for equal-sized pipes)
+    invertDropMinFailFt: 0.1,   // ft — MCDOT §4.2.4(2)(a) p 40; PGCo G-14/15 p 8
+    crownRiseWarnFt:     0,     // ft — any crown rise warns (PGCo G-15/16 p 8 universal rule)
   };
 
   /* ---- Config enums, mirroring the calculator's own state --------------
@@ -2779,6 +2885,71 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
               "Area is " + a.toFixed(3) + " ac.", "area > 0",
               a.toFixed(3) + " ac"));
           }
+        }
+        return out;
+      } },
+
+    { id: "GEO-013", category: "geometry",
+      title: "Outbound pipe crown rises above inbound (match-crown violation)",
+      citation: { source: "PGCo DPIE Storm Drain Checklist G-15/16",
+                  section: "p 8",
+                  note: "Design preference: outgoing pipe crown at or below "
+                      + "inbound crown at a shared structure. MDSHA §5.2.5 D "
+                      + "(p 5-6) corroborates for the size-increase case. "
+                      + "Warn-only across the board." },
+      requires: ["pipes", "invUp", "invDn", "size"],
+      eval(m){
+        const EPS = 1e-6;  // Floating-point tolerance so an exact-match crown doesn't warn.
+        const out = [];
+        for(const p of m.pipes){
+          if(!p.toId) continue;
+          const outbounds = outboundsAt(m, p.toId);
+          if(outbounds.length === 0) continue;
+          const dsCrown = num(p.dsInvert) + num(p.size) / 12;
+          const aggOut = maxOutboundCrown(outbounds);
+          if(!Number.isFinite(dsCrown) || !Number.isFinite(aggOut)) continue;
+          const drop = dsCrown - aggOut;
+          if(drop < -T.crownRiseWarnFt - EPS){
+            out.push(finding(this, "warn", pipeTarget(p),
+              "At " + p.toId + ", outbound U/S crown "
+                + f2(aggOut) + " rises " + f2(-drop)
+                + " ft above inbound D/S crown " + f2(dsCrown)
+                + ". Match-crown preferred.",
+              "outbound crown ≤ inbound crown",
+              "rises " + f2(-drop) + " ft"));
+          }
+        }
+        return out;
+      } },
+
+    { id: "GEO-014", category: "geometry",
+      title: "Invert drop at structure below minimum",
+      citation: { source: "MDSHA §5.2.5 D; MCDOT §4.2.4(2)(a); PGCo DPIE G-14/15",
+                  section: "MDSHA p 5-6; MCDOT p 40; PGCo p 8",
+                  note: "Warn < 0.2 ft (MDSHA preferred standard); fail "
+                      + "< 0.1 ft (MCDOT + PGCo hard minimum). "
+                      + "Strictest-wins per citation precedence." },
+      requires: ["pipes", "invUp", "invDn"],
+      eval(m){
+        const EPS = 1e-6;  // Floating-point tolerance so an exact-threshold drop doesn't trip.
+        const out = [];
+        for(const p of m.pipes){
+          if(!p.toId) continue;
+          const outbounds = outboundsAt(m, p.toId);
+          if(outbounds.length === 0) continue;
+          const aggOut = maxOutboundUsInvert(outbounds);
+          const dsInv = num(p.dsInvert);
+          if(!Number.isFinite(dsInv) || !Number.isFinite(aggOut)) continue;
+          const drop = dsInv - aggOut;
+          const sev = drop < T.invertDropMinFailFt - EPS ? "fail"
+                    : (drop < T.invertDropMinWarnFt - EPS ? "warn" : null);
+          if(!sev) continue;
+          out.push(finding(this, sev, pipeTarget(p),
+            "At " + p.toId + ", inbound D/S invert " + f2(dsInv)
+              + " drops only " + f2(drop) + " ft to outbound U/S invert "
+              + f2(aggOut) + ".",
+            "≥ " + T.invertDropMinWarnFt.toFixed(2) + " ft",
+            f2(drop) + " ft"));
         }
         return out;
       } },
