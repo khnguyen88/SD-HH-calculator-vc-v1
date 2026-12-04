@@ -1747,14 +1747,16 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
     };
     // Layout fallback letters. Modern = post-Spec-7 (Path A inserted
     // Pipe Shape/Width/# at O/P/Q, shifting everything at col 15+ by 3).
+    // Both layouts also carry the 2026-12-04 display columns (Partial Flow
+    // Velocity / Depth) after Manning Velocity, +2 on everything past it.
     const modern = !!byHeader("Pipe Shape");
     const L = modern
       ? { shape:"N", size:"O", width:"P", barrels:"Q", len:"R", usInv:"S",
-          dsInv:"T", angle:"U", n:"V", type:"AD", rim:"AE", capQ:"AN",
-          inf1:"AJ", inf2:"AK" }
+          dsInv:"T", angle:"U", n:"V", type:"AF", rim:"AG", capQ:"AP",
+          inf1:"AL", inf2:"AM" }
       : { shape:null, size:"N", width:null, barrels:null, len:"O", usInv:"P",
-          dsInv:"Q", angle:"R", n:"S", type:"AA", rim:"AB", capQ:"AK",
-          inf1:"AG", inf2:"AH" };
+          dsInv:"Q", angle:"R", n:"S", type:"AC", rim:"AD", capQ:"AM",
+          inf1:"AI", inf2:"AJ" };
     return {
       shape:   byHeader("Pipe Shape") || L.shape,
       // 'Size (In)' (pre-Spec-7) vs 'Size/Height (in)' (golden).
