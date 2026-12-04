@@ -1291,14 +1291,17 @@ def add_pipe_shape_columns(wb):
         )
 
         # BD: depth ft. BC's denominator depends on the branch:
-        # equivalent-d reads DATA2 y/D at D_eq (BK); per-shape reads
-        # y/rise (elliptical, DATA3 col B) or y/h (rectangular, col G),
-        # and circular's y/D where D = BM. So per-shape scales by the
-        # effective height BM, not D_eq — D_eq misstated non-circular
-        # depth (2026-12-04, surfaced by the basic "Depth (in)" column).
+        # equivalent-d reads DATA2 y/D at D_eq (BK). per-shape reads y/D
+        # (circular, D = BM), y/rise (elliptical, DATA3 col B) or y/H
+        # (rectangular, col G). Template convention for non-circular is
+        # O = first dim (span / width), P = second (rise / height): the
+        # calculator exports O = first number of "SPAN x RISE" / "W x H",
+        # the DATA3 key is O&"x"&P ("23x14" = span x rise) and the
+        # rectangular aspect is O/P = W/H. So rise / height is BN (W_eff
+        # is a misnomer here), not BM and not D_eq.
         ws[f"BD{r}"] = (
-            f'=IFERROR(BC{r}*IF(partialFlowMethod="equivalent-d",'
-            f'BK{r},BM{r})/12,"")'
+            f'=IFERROR(BC{r}*IF(partialFlowMethod="equivalent-d",BK{r},'
+            f'IF(N{r}="circular",BM{r},BN{r}))/12,"")'
         )
 
         # BE: area ratio A/A_full. Same branching as BC. For the per-shape

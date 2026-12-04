@@ -25,10 +25,15 @@ Bug found in scope (keep as its own commit): advanced's per-shape
 circular partial-flow area multiplied DATA2's A/D0^2 by pi*D^2/4 (pi/4
 twice), so V read 27% high vs basic (4.96 vs 3.89 fps, row 10); and
 non-circular depth scaled y/rise by D_eq. Fixed in build_golden (BF/BD,
-pre-reinsert letters); only the new display columns consume them. Open
-question, not fixed: the elliptical DATA3 key is `H_eff&"x"&W_eff`
-(rise x span) but `hds5_chart24_elliptical.csv` keys span x rise
-("23x14"), so elliptical rows likely never match.
+pre-reinsert letters); only the new display columns consume them.
+Non-circular dimension convention (easy to misread): O = first dim
+(span / width), P = second (rise / height), despite the row-8 headers
+"Size/Height" / "Width". The calculator exports O = first number of
+"SPAN x RISE" / "W x H"; the DATA3 key O&"x"&P ("23x14") and rectangular
+aspect O/P = W/H both rely on it, so the key order is correct. Depth
+therefore scales y/rise by P (BN "W_eff"), not O. Excel-checked with
+23x14 elliptical (block row 2, depth 2.10 in) and 48x24 rectangular
+(aspect-2 block row 102, depth from 24 in).
 
 2026-12-04 (latest): new **standalone Partial-Flow Pipe Calculator** in
 `partial-flow-calculator/` (dev HTML + `lib/pf-engine.js` + `lib/pf-data.js`,
