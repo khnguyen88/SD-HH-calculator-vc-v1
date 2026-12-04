@@ -21,6 +21,14 @@ resolves type/rim/capQ by header (`sdcWriteCols`). Pytest steps get the
 stripped basic via the `pipeline_src` fixture. Note: the user's edit
 dropped the SDC print area (was A1:AF98), so advanced has none either.
 Excel-verified (COM, full recalc): both open, 0 error cells on SDC rows.
+Bug found in scope (keep as its own commit): advanced's per-shape
+circular partial-flow area multiplied DATA2's A/D0^2 by pi*D^2/4 (pi/4
+twice), so V read 27% high vs basic (4.96 vs 3.89 fps, row 10); and
+non-circular depth scaled y/rise by D_eq. Fixed in build_golden (BF/BD,
+pre-reinsert letters); only the new display columns consume them. Open
+question, not fixed: the elliptical DATA3 key is `H_eff&"x"&W_eff`
+(rise x span) but `hds5_chart24_elliptical.csv` keys span x rise
+("23x14"), so elliptical rows likely never match.
 
 2026-12-04 (latest): new **standalone Partial-Flow Pipe Calculator** in
 `partial-flow-calculator/` (dev HTML + `lib/pf-engine.js` + `lib/pf-data.js`,

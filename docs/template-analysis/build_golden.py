@@ -1290,8 +1290,16 @@ def add_pipe_shape_columns(wb):
             f'IFERROR(VLOOKUP(BB{r},DATA2!$A$2:$D$101,2),""))))'
         )
 
-        # BD: depth ft. Use BK (shape-aware D_eq, in).
-        ws[f"BD{r}"] = f'=IFERROR(BC{r}*BK{r}/12,"")'
+        # BD: depth ft. BC's denominator depends on the branch:
+        # equivalent-d reads DATA2 y/D at D_eq (BK); per-shape reads
+        # y/rise (elliptical, DATA3 col B) or y/h (rectangular, col G),
+        # and circular's y/D where D = BM. So per-shape scales by the
+        # effective height BM, not D_eq — D_eq misstated non-circular
+        # depth (2026-12-04, surfaced by the basic "Depth (in)" column).
+        ws[f"BD{r}"] = (
+            f'=IFERROR(BC{r}*IF(partialFlowMethod="equivalent-d",'
+            f'BK{r},BM{r})/12,"")'
+        )
 
         # BE: area ratio A/A_full. Same branching as BC. For the per-shape
         # branch, AY/W (Q/Q_full) is used as the first-order a_ratio
@@ -1328,8 +1336,13 @@ def add_pipe_shape_columns(wb):
             f'IFERROR(BE{r}*O{r}*P{r}/144,""),'
             f'IF(N{r}="elliptical",'
             f'IFERROR(BE{r}*PI()*O{r}*P{r}/(4*144),""),'
-            f'IFERROR(BE{r}*PI()*(BK{r}/12)^2/4,""))))'
+            f'IFERROR(BE{r}*(BK{r}/12)^2,""))))'
         )
+        # Circular per-shape falls back to DATA2 col 3, which is A/D0^2
+        # (full = 0.7854 = pi/4), not A/A_full. Multiplying it by the
+        # full area pi*D^2/4 counted pi/4 twice: area 21% low, velocity
+        # 27% high vs basic (2026-12-04, surfaced by the basic
+        # "Partial Flow Velocity" column). A = (A/D^2) * D^2.
 
         # BG: velocity fps. Per-barrel Q / per-barrel area. Unchanged.
         ws[f"BG{r}"] = f'=IFERROR(AY{r}/BF{r},"")'
