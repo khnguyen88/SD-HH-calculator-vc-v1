@@ -64,3 +64,13 @@ test("zero or negative single dim returns null", () => {
   assert.equal(engine.pipeGeometry({ shape: "rectangular", size: "0" }), null);
   assert.equal(engine.pipeGeometry({ shape: "rectangular", size: "-5" }), null);
 });
+
+test("single-number size takes its second dimension from row.width", () => {
+  const rect = engine.pipeGeometry({ shape: "rectangular", size: "48", width: "24" });
+  assert.deepEqual(rect, engine.pipeGeometry({ shape: "rectangular", size: "48x24" }));
+  const ell = engine.pipeGeometry({ shape: "elliptical", size: "23", width: 14 });
+  assert.deepEqual(ell, engine.pipeGeometry({ shape: "elliptical", size: "23x14" }));
+  // An explicit second number in size wins over row.width.
+  const both = engine.pipeGeometry({ shape: "rectangular", size: "48x24", width: "99" });
+  assert.deepEqual(both, engine.pipeGeometry({ shape: "rectangular", size: "48x24" }));
+});

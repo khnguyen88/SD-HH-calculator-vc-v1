@@ -553,6 +553,9 @@
       // finite, copy it to the other. Mirrors template BM/BN behavior.
       const parts = String(row.size||"").toLowerCase().split(/x/);
       let w = parseFloat(parts[0]), h = parseFloat(parts[1]);
+      // Second dimension may come from the separate Rise/Height field
+      // (row.width) when size holds a single number.
+      if(!isFinite(h)) h = parseFloat(row.width);
       if(!isFinite(w) && isFinite(h)) w = h;
       if(!isFinite(h) && isFinite(w)) h = w;
       if(!isFinite(w) || !isFinite(h) || w<=0 || h<=0) return null;
@@ -570,6 +573,9 @@
       // copy it to the other. Equal-axis degenerates to a circle below.
       const parts = String(row.size||"").toLowerCase().split(/x/);
       let span = parseFloat(parts[0]), rise = parseFloat(parts[1]);
+      // Second dimension may come from the separate Rise/Height field
+      // (row.width) when size holds a single number.
+      if(!isFinite(rise)) rise = parseFloat(row.width);
       if(!isFinite(span) && isFinite(rise)) span = rise;
       if(!isFinite(rise) && isFinite(span)) rise = span;
       if(!isFinite(span) || !isFinite(rise) || span<=0 || rise<=0) return null;

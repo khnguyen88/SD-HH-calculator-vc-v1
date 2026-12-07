@@ -58,6 +58,18 @@
   // have shifted twice (Spec 7 Path A +3; 2026-12-04 basic-layout display
   // columns +2), so pinning letters here silently writes into the wrong
   // column the next time one is inserted. Fallback = current golden.
+  // O = first dimension (diameter / span / width), P = second (rise / height).
+  // Non-circular sizes are entered as "SPAN x RISE" / "W x H"; the second
+  // number wins over the separate width field, which is only the fallback
+  // when the size holds a single number. The template's DATA3 key O&"x"&P
+  // and rectangular aspect O/P both depend on this order.
+  function pipeDims(p){
+    const parts = String(p.size == null ? "" : p.size).toLowerCase().split("x");
+    const first = parseFloat(parts[0]);
+    let second = parts.length > 1 ? parseFloat(parts[1]) : NaN;
+    if(!isFinite(second) && p.width !== "" && p.width != null) second = parseFloat(p.width);
+    return { first: isFinite(first) ? first : "", second: isFinite(second) ? second : "" };
+  }
   function sdcColByHeader(sdc, header, fallback){
     for(let ci = 1; ci <= 90; ci++){
       const c = sdc[colLetter(ci) + "8"];
@@ -103,8 +115,9 @@
       writeCell(sdc, "A"+row, fromLabel, "s");
       writeCell(sdc, "B"+row, toLabel, "s");
       writeCell(sdc, "N"+row, (p.shape || "circular"), "s");
-      writeCell(sdc, "O"+row, parseFloat(p.size) || "", "n");
-      writeCell(sdc, "P"+row, (p.width === "" || p.width == null) ? "" : parseFloat(p.width), "n");
+      const dims = pipeDims(p);
+      writeCell(sdc, "O"+row, dims.first, "n");
+      writeCell(sdc, "P"+row, dims.second, "n");
       writeCell(sdc, "Q"+row, (p.barrelCount && p.barrelCount > 0) ? Number(p.barrelCount) : 1, "n");
       writeCell(sdc, "R"+row, p.length);
       writeCell(sdc, "S"+row, p.upstreamInvert);
@@ -406,8 +419,9 @@
       writeCell(sdc, "A"+row, fromLabel, "s");
       writeCell(sdc, "B"+row, toLabel, "s");
       writeCell(sdc, "N"+row, (p.shape || "circular"), "s");
-      writeCell(sdc, "O"+row, parseFloat(p.size) || "", "n");
-      writeCell(sdc, "P"+row, (p.width === "" || p.width == null) ? "" : parseFloat(p.width), "n");
+      const dims = pipeDims(p);
+      writeCell(sdc, "O"+row, dims.first, "n");
+      writeCell(sdc, "P"+row, dims.second, "n");
       writeCell(sdc, "Q"+row, (p.barrelCount && p.barrelCount > 0) ? Number(p.barrelCount) : 1, "n");
       writeCell(sdc, "R"+row, p.length);
       writeCell(sdc, "S"+row, p.upstreamInvert);

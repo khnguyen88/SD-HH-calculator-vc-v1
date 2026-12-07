@@ -1,8 +1,20 @@
 # Handoff — state, next steps, verification contract
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-07.
 
-2026-12-04 (newest): **basic-layout standard.** The user's Excel edit to
+2026-12-07 (newest): **O/P headers renamed to the dimension convention.**
+Advanced SDC O8 "Size/Span/Width (in)" (first dim: diameter / span /
+width), P8 "Rise/Height (in)" (second dim); the calculator pipe table uses
+the same labels. Reader accepts the old "Width (in)" P header too. Bug
+fixed in scope (own commit): a non-circular size "23x14" exported only 23
+to O and the separate width field (usually blank) to P, so the template
+looked up 23x23, and re-import lost the rise. Writer now splits size into
+O/P (`pipeDims`, width field is the fallback), reader recombines O/P into
+"SPANxRISE" for elliptical/rectangular, engine takes the second dim from
+`row.width` when size is one number. Regression tests in
+`tests/xlsx-roundtrip.test.mjs` and `engine-dim-defaulting.test.mjs`.
+
+2026-12-04: **basic-layout standard.** The user's Excel edit to
 `template_basic.xlsx` is now the standard SDC layout: two display columns
 after Manning Velocity — W "Partial Flow Velocity (fs)" (=V of the
 partial-flow block) and X "Depth (in)" (=Y*12); K8 renamed "Time in Pipe
@@ -26,9 +38,8 @@ circular partial-flow area multiplied DATA2's A/D0^2 by pi*D^2/4 (pi/4
 twice), so V read 27% high vs basic (4.96 vs 3.89 fps, row 10); and
 non-circular depth scaled y/rise by D_eq. Fixed in build_golden (BF/BD,
 pre-reinsert letters); only the new display columns consume them.
-Non-circular dimension convention (easy to misread): O = first dim
-(span / width), P = second (rise / height), despite the row-8 headers
-"Size/Height" / "Width". The calculator exports O = first number of
+Non-circular dimension convention: O = first dim (span / width), P =
+second (rise / height); row-8 headers say so since 2026-12-07. The calculator exports O = first number of
 "SPAN x RISE" / "W x H"; the DATA3 key O&"x"&P ("23x14") and rectangular
 aspect O/P = W/H both rely on it, so the key order is correct. Depth
 therefore scales y/rise by P (BN "W_eff"), not O. Excel-checked with

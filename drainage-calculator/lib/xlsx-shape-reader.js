@@ -116,10 +116,19 @@
       // Derive it from the inverts, which do round-trip, instead of importing 0.
       const slope = (len > 0 && usInv !== "" && dsInv !== "")
         ? (Number(usInv) - Number(dsInv)) / Number(len) : "";
+      // Non-circular: O and P are SPAN/RISE or W/H. Recombine them into the
+      // "SPANxRISE" string the calc engine and visualizer parse.
+      let size = at(col.size, r);
+      const shapeLc = String(rawShape == null ? "" : rawShape).toLowerCase();
+      if((shapeLc === "elliptical" || shapeLc === "rectangular")
+          && size !== "" && size != null && String(size).toLowerCase().indexOf("x") < 0
+          && rawWidth !== "" && rawWidth != null && isFinite(parseFloat(rawWidth))){
+        size = String(size) + "x" + String(rawWidth);
+      }
       pipes.push({
         fromId: String(fromId),
         toId: String(cell("B"+r)||""),
-        size: at(col.size, r),
+        size: size,
         slope: slope,
         width: (rawWidth === "" || rawWidth == null) ? "" : rawWidth,
         shape: (rawShape === "" || rawShape == null)

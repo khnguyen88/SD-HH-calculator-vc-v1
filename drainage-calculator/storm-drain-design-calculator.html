@@ -830,10 +830,19 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       // Derive it from the inverts, which do round-trip, instead of importing 0.
       const slope = (len > 0 && usInv !== "" && dsInv !== "")
         ? (Number(usInv) - Number(dsInv)) / Number(len) : "";
+      // Non-circular: O and P are SPAN/RISE or W/H. Recombine them into the
+      // "SPANxRISE" string the calc engine and visualizer parse.
+      let size = at(col.size, r);
+      const shapeLc = String(rawShape == null ? "" : rawShape).toLowerCase();
+      if((shapeLc === "elliptical" || shapeLc === "rectangular")
+          && size !== "" && size != null && String(size).toLowerCase().indexOf("x") < 0
+          && rawWidth !== "" && rawWidth != null && isFinite(parseFloat(rawWidth))){
+        size = String(size) + "x" + String(rawWidth);
+      }
       pipes.push({
         fromId: String(fromId),
         toId: String(cell("B"+r)||""),
-        size: at(col.size, r),
+        size: size,
         slope: slope,
         width: (rawWidth === "" || rawWidth == null) ? "" : rawWidth,
         shape: (rawShape === "" || rawShape == null)
@@ -1712,6 +1721,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       // finite, copy it to the other. Mirrors template BM/BN behavior.
       const parts = String(row.size||"").toLowerCase().split(/x/);
       let w = parseFloat(parts[0]), h = parseFloat(parts[1]);
+      // Second dimension may come from the separate Rise/Height field
+      // (row.width) when size holds a single number.
+      if(!isFinite(h)) h = parseFloat(row.width);
       if(!isFinite(w) && isFinite(h)) w = h;
       if(!isFinite(h) && isFinite(w)) h = w;
       if(!isFinite(w) || !isFinite(h) || w<=0 || h<=0) return null;
@@ -1729,6 +1741,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       // copy it to the other. Equal-axis degenerates to a circle below.
       const parts = String(row.size||"").toLowerCase().split(/x/);
       let span = parseFloat(parts[0]), rise = parseFloat(parts[1]);
+      // Second dimension may come from the separate Rise/Height field
+      // (row.width) when size holds a single number.
+      if(!isFinite(rise)) rise = parseFloat(row.width);
       if(!isFinite(span) && isFinite(rise)) span = rise;
       if(!isFinite(rise) && isFinite(span)) rise = span;
       if(!isFinite(span) || !isFinite(rise) || span<=0 || rise<=0) return null;
@@ -2540,6 +2555,18 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
   // have shifted twice (Spec 7 Path A +3; 2026-12-04 basic-layout display
   // columns +2), so pinning letters here silently writes into the wrong
   // column the next time one is inserted. Fallback = current golden.
+  // O = first dimension (diameter / span / width), P = second (rise / height).
+  // Non-circular sizes are entered as "SPAN x RISE" / "W x H"; the second
+  // number wins over the separate width field, which is only the fallback
+  // when the size holds a single number. The template's DATA3 key O&"x"&P
+  // and rectangular aspect O/P both depend on this order.
+  function pipeDims(p){
+    const parts = String(p.size == null ? "" : p.size).toLowerCase().split("x");
+    const first = parseFloat(parts[0]);
+    let second = parts.length > 1 ? parseFloat(parts[1]) : NaN;
+    if(!isFinite(second) && p.width !== "" && p.width != null) second = parseFloat(p.width);
+    return { first: isFinite(first) ? first : "", second: isFinite(second) ? second : "" };
+  }
   function sdcColByHeader(sdc, header, fallback){
     for(let ci = 1; ci <= 90; ci++){
       const c = sdc[colLetter(ci) + "8"];
@@ -2585,8 +2612,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       writeCell(sdc, "A"+row, fromLabel, "s");
       writeCell(sdc, "B"+row, toLabel, "s");
       writeCell(sdc, "N"+row, (p.shape || "circular"), "s");
-      writeCell(sdc, "O"+row, parseFloat(p.size) || "", "n");
-      writeCell(sdc, "P"+row, (p.width === "" || p.width == null) ? "" : parseFloat(p.width), "n");
+      const dims = pipeDims(p);
+      writeCell(sdc, "O"+row, dims.first, "n");
+      writeCell(sdc, "P"+row, dims.second, "n");
       writeCell(sdc, "Q"+row, (p.barrelCount && p.barrelCount > 0) ? Number(p.barrelCount) : 1, "n");
       writeCell(sdc, "R"+row, p.length);
       writeCell(sdc, "S"+row, p.upstreamInvert);
@@ -2888,8 +2916,9 @@ if(xr(e,"index.xml"))throw new Error("Unsupported NUMBERS 09 file");throw new Er
       writeCell(sdc, "A"+row, fromLabel, "s");
       writeCell(sdc, "B"+row, toLabel, "s");
       writeCell(sdc, "N"+row, (p.shape || "circular"), "s");
-      writeCell(sdc, "O"+row, parseFloat(p.size) || "", "n");
-      writeCell(sdc, "P"+row, (p.width === "" || p.width == null) ? "" : parseFloat(p.width), "n");
+      const dims = pipeDims(p);
+      writeCell(sdc, "O"+row, dims.first, "n");
+      writeCell(sdc, "P"+row, dims.second, "n");
       writeCell(sdc, "Q"+row, (p.barrelCount && p.barrelCount > 0) ? Number(p.barrelCount) : 1, "n");
       writeCell(sdc, "R"+row, p.length);
       writeCell(sdc, "S"+row, p.upstreamInvert);
@@ -4321,7 +4350,7 @@ function renderPipes(){
   const numInput = mkNumInput("pipes", ()=>renderAll);
   c.innerHTML = "";
   c.appendChild(el("h1",{},"Pipe Sizing & Capacity \u2014 Manning's Equation"));
-  c.appendChild(el("p",{class:"view-desc"},"Every pipe connects a From structure to a To structure. Design Q is pulled automatically from the From structure's Total Flow. Angle is this pipe's deflection entering the To structure (used for structure-loss calculations there). For elliptical pipes, enter Size as SPAN x RISE in inches (e.g. 38x24)."));
+  c.appendChild(el("p",{class:"view-desc"},"Every pipe connects a From structure to a To structure. Design Q is pulled automatically from the From structure's Total Flow. Angle is this pipe's deflection entering the To structure (used for structure-loss calculations there). For elliptical pipes, enter Size as SPAN x RISE in inches (e.g. 38x24); for rectangular, WIDTH x HEIGHT. Alternatively enter span/width in Size and rise/height in Rise/Height."));
 
   const section = el("div",{class:"section"});
   section.appendChild(el("div",{class:"section-head"},[

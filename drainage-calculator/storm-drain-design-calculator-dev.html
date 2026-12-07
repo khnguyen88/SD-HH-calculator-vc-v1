@@ -2089,7 +2089,7 @@ function renderPipes(){
   const numInput = mkNumInput("pipes", ()=>renderAll);
   c.innerHTML = "";
   c.appendChild(el("h1",{},"Pipe Sizing & Capacity \u2014 Manning's Equation"));
-  c.appendChild(el("p",{class:"view-desc"},"Every pipe connects a From structure to a To structure. Design Q is pulled automatically from the From structure's Total Flow. Angle is this pipe's deflection entering the To structure (used for structure-loss calculations there). For elliptical pipes, enter Size as SPAN x RISE in inches (e.g. 38x24)."));
+  c.appendChild(el("p",{class:"view-desc"},"Every pipe connects a From structure to a To structure. Design Q is pulled automatically from the From structure's Total Flow. Angle is this pipe's deflection entering the To structure (used for structure-loss calculations there). For elliptical pipes, enter Size as SPAN x RISE in inches (e.g. 38x24); for rectangular, WIDTH x HEIGHT. Alternatively enter span/width in Size and rise/height in Rise/Height."));
 
   const section = el("div",{class:"section"});
   section.appendChild(el("div",{class:"section-head"},[
