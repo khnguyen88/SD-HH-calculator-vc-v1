@@ -1053,7 +1053,7 @@ def test_hgl_whole_column_lookups_target_post_shift_columns(golden_built):
 def test_hgl_25year_size_lookup_not_half_swapped(golden_built):
     """The N<->O swap once matched cell-by-cell, so `SDC!$N$10:$N$97`
     came out half-swapped as `$O$10:$N$97` (a reversed range). The size
-    lookup must read the Size/Height column O at BOTH endpoints."""
+    lookup must read the Size/Span/Width column O at BOTH endpoints."""
     text = _formula_text(golden_built["HGL(25YEAR)"]["Q7"].value)
     assert text, "HGL(25YEAR)!Q7 has no formula"
     assert "INDEX('STORM DRAIN COMPS'!$O$10:$O$97" in text, (

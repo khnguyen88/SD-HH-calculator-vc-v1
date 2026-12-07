@@ -1,5 +1,5 @@
-"""Spec 7 Path A: Pipe Shape / Width (in) / # columns inserted at O/P/Q
-on STORM DRAIN COMPS, right after N (Size/Height). All existing SDC
+"""Spec 7 Path A: Pipe Shape / Rise/Height (in) / # columns inserted at O/P/Q
+on STORM DRAIN COMPS, right after N (Size). All existing SDC
 columns at col 15+ shifted right by 3. Helper columns BI/BJ/BK contain
 shape-aware Area, Hydraulic Radius, and Equivalent Diameter formulas.
 """
@@ -15,8 +15,8 @@ def test_new_column_headers_present():
     sdc = wb["STORM DRAIN COMPS"]
     # Per user: shape first, then height/size, then width, then #.
     assert sdc["N8"].value == "Pipe Shape"
-    assert sdc["O8"].value == "Size/Height (in)"
-    assert sdc["P8"].value == "Width (in)"
+    assert sdc["O8"].value == "Size/Span/Width (in)"
+    assert sdc["P8"].value == "Rise/Height (in)"
     assert sdc["Q8"].value == "#"
     assert sdc["R8"].value == "Length (Ft)"
     assert sdc["S8"].value == "U/S Invert Elevation"

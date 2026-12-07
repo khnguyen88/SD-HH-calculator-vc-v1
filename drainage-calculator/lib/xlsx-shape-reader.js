@@ -70,9 +70,11 @@
           inf1:"AI", inf2:"AJ" };
     return {
       shape:   byHeader("Pipe Shape") || L.shape,
-      // 'Size (In)' (pre-Spec-7) vs 'Size/Height (in)' (golden).
+      // 'Size (In)' (pre-Spec-7), 'Size/Height (in)' (Spec 7 to 2026-12-06),
+      // 'Size/Span/Width (in)' (current). P is the second dimension (rise /
+      // height); it was headed 'Width (in)' before 2026-12-07.
       size:    byPrefix("Size") || L.size,
-      width:   byHeader("Width (in)") || L.width,
+      width:   byHeader("Rise/Height (in)") || byHeader("Width (in)") || L.width,
       barrels: byHeader("#") || L.barrels,
       len:     byHeader("Length (Ft)") || L.len,
       usInv:   byHeader("U/S Invert Elevation") || L.usInv,

@@ -717,7 +717,7 @@ def wire_hgl_method(wb):
 PIPE_DATA_ROW_START = 10
 PIPE_DATA_ROW_END = 98
 
-# Path A insertion: Shape/Width/# at O/P/Q, after N (Size/Height). All
+# Path A insertion: Shape/Rise-Height/# at O/P/Q, after N (Size). All
 # existing SDC columns at O (col 15) or beyond shift right by 3.
 PATH_A_INSERT_AT = 15
 PATH_A_SHIFT_BY = 3
@@ -814,7 +814,7 @@ def _shift_refs_to_sdc(formula, local_sheet, target_sheet="STORM DRAIN COMPS",
 def _swap_n_and_o_refs_on_sdc(wb):
     """Swap N{row} ↔ O{row} refs in SDC-targeting formulas across all
     sheets. Called after inserting the Pipe Shape column at N and
-    shifting the pre-Spec-7 N (Size/Height) data to O."""
+    shifting the pre-Spec-7 N (Size) data to O."""
     import openpyxl.utils as _u
     from openpyxl.worksheet.formula import ArrayFormula
     target_norm = "storm drain comps"
@@ -965,7 +965,7 @@ def _fix_downstream_str_type_vlookup_index(wb):
 
 def add_pipe_shape_columns(wb):
     """Spec 7 Path A: insert Pipe Shape / Width / # columns at O/P/Q on
-    STORM DRAIN COMPS, right after N (Size/Height). All existing SDC
+    STORM DRAIN COMPS, right after N (Size). All existing SDC
     columns at col 15 (O) or beyond shift right by 3. Helper columns
     appended at the new tail (post-shift BE→BH).
 
@@ -1023,8 +1023,8 @@ def add_pipe_shape_columns(wb):
             tbl.ref = f"{start_col}{start_row}:{new_end_col}{end_row}"
 
     # Row-8 headers at the newly-inserted positions.
-    # Per user: N=Pipe Shape (first), O=Size/Height (next), P=Width, Q=#.
-    # Swap N↔O (N originally had Size/Height data; O is the newly-inserted
+    # Per user: N=Pipe Shape (first), O=Size/Span/Width (next), P=Rise/Height, Q=#.
+    # Swap N↔O (N originally had Size data; O is the newly-inserted
     # column). We also swap all N<row> ↔ O<row> cell refs across the
     # workbook so formulas keep pointing at the right physical data.
     # Step: save N data, write new content, swap formula refs.
@@ -1036,10 +1036,12 @@ def add_pipe_shape_columns(wb):
     saved_n_data = {}
     for r in range(1, PIPE_DATA_ROW_END + 1):
         saved_n_data[r] = ws[f"N{r}"].value
-    # N now holds Pipe Shape; O holds Size/Height (data from pre-shift N).
+    # N now holds Pipe Shape; O holds Size/Span/Width (data from pre-shift N).
     ws["N8"] = "Pipe Shape"
-    ws["O8"] = "Size/Height (in)"
-    ws["P8"] = "Width (in)"
+    # O = first dimension (diameter / span / width), P = second (rise /
+    # height): the DATA3 key O&"x"&P and rectangular aspect O/P rely on it.
+    ws["O8"] = "Size/Span/Width (in)"
+    ws["P8"] = "Rise/Height (in)"
     ws["Q8"] = "#"
     # Copy saved N data (rows 1-98 except header row 8) to O; write defaults to N.
     for r in range(1, PIPE_DATA_ROW_END + 1):
