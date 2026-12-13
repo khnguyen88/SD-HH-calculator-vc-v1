@@ -55,3 +55,14 @@ hif24006-hec22_v4.pdf
 
 # Shell crash artifacts
 *.stackdump
+
+# Standard drainage detail source PDFs (local only; summaries in docs/drainage-details/ are tracked)
+docs/mdsha-drainage-details/
+docs/moco-mcdot-drainage-details/
+docs/pgco-dpwt-drainage-details/
+
+# Local duplicates of committed reference PDFs
+docs/mdsha-category3-drainage.pdf
+docs/pgcounty-Standard Details for Stormwater Management Construction.pdf
+docs/Prince-Georges-County-Stormwater Management Design Manual (PDF).pdf
+docs/Design Review Checklist Storm Drain and Paving Plan (PDF).pdf
